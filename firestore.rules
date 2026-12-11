@@ -179,7 +179,7 @@ service cloud.firestore {
 
     function canManageEmployeePhoto(employeeId) {
       return existsAfter(employeePath(employeeId))
-        && (isRootAdmin()
+        && (isAdmin()
           || (isApproved()
             && getAfter(employeePath(employeeId)).data.createdBy == request.auth.uid));
     }
@@ -716,6 +716,20 @@ service cloud.firestore {
         && request.resource.data.createdBy == resource.data.createdBy
         && request.resource.data.createdAt == resource.data.createdAt
         && request.resource.data.updatedAt == request.time;
+
+      // Administrators may correct another owner's profile, but cannot change
+      // that employee's ownership, company, active, or retirement state.
+      allow update: if isAdmin()
+        && resource.data.createdBy != request.auth.uid
+        && isValidEmployee(request.resource.data)
+        && sameEffectiveCompany(resource.data, request.resource.data)
+        && request.resource.data.createdBy == resource.data.createdBy
+        && request.resource.data.createdAt == resource.data.createdAt
+        && request.resource.data.updatedAt == request.time
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'nombres', 'apellidos', 'cedula', 'telefono', 'direccion',
+          'nacionalidad', 'edad', 'sexo', 'updatedAt'
+        ]);
 
       // Soft-delete by setting activo=false; retain the employee document.
       allow delete: if false;
