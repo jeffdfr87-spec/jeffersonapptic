@@ -11,7 +11,7 @@
     <link rel="apple-touch-icon" href="/assets/apple-touch-icon.png">
     <link rel="manifest" href="/manifest.webmanifest">
     <link rel="stylesheet" href="./styles.css?v=jornada-fija-20261211">
-    <script type="module" src="./app.js?v=nomina-admin"></script>
+    <script type="module" src="./app.js?v=id-nomina"></script>
   </head>
   <body>
     <main id="auth-view" class="auth-screen">
@@ -291,7 +291,7 @@
               <div class="records-toolbar">
                 <div><span class="panel-kicker">EQUIPO</span><h2>Personas registradas</h2></div>
                 <div class="toolbar-right">
-                  <label class="search-box"><span aria-hidden="true">⌕</span><input id="employee-search" type="search" placeholder="Buscar nombre o cédula" aria-label="Buscar por nombre o cédula"></label>
+                  <label class="search-box"><span aria-hidden="true">⌕</span><input id="employee-search" type="search" placeholder="Buscar nombre, cédula o ID" aria-label="Buscar por nombre o cédula"></label>
                   <span id="employee-record-count" class="record-count">0 personas</span>
                 </div>
               </div>
@@ -333,7 +333,7 @@
             <div class="page-heading"><h1>Consulta de <em>pesadas</em></h1></div>
             <section class="panel records-panel full-records-panel">
               <form id="consultation-form" class="consultation-filters">
-                <label>Persona<input id="consultation-person" type="search" placeholder="Nombre, apellido o cédula"></label>
+                <label>Persona<input id="consultation-person" type="search" placeholder="Nombre, cédula o ID"></label>
                 <label>Pesada<select id="consultation-session"><option value="">Todas las pesadas</option></select></label>
                 <label>Rango<select id="consultation-preset"><option value="day">Hoy</option><option value="week">Esta semana</option><option value="month">Este mes</option><option value="year">Este año</option><option value="custom">Personalizado</option></select></label>
                 <label>Desde<input id="consultation-from" type="date" required></label>
