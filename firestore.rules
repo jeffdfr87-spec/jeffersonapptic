@@ -18,6 +18,16 @@ rules_version = '2';
 //   - createdAt: timestamp, immutable server timestamp
 //   - updatedAt: timestamp, server timestamp for last change
 //
+// Collection: nomina
+// Document ID: Firestore-generated string (not the cédula, since the source
+// list may contain repeated cédulas and leading zeroes must be preserved).
+// Fields (all required):
+//   - nombre: string, 1-100 chars; employee name
+//   - cedula: string, 1-20 ASCII digits; employee identifier kept as text
+//   - createdBy: string, immutable Firebase UID of creator
+//   - createdAt: timestamp, immutable server timestamp
+//   - updatedAt: timestamp, server timestamp for last change
+//
 // Reads and writes are restricted to the administrator email configured below.
 // ===============================================================
 
@@ -77,6 +87,24 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    function isValidNominaEmployee() {
+      let data = request.resource.data;
+      return data.keys().hasAll([
+          'nombre', 'cedula', 'createdBy', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'nombre', 'cedula', 'createdBy', 'createdAt', 'updatedAt'
+        ])
+        && data.nombre is string
+        && data.nombre.size() >= 1
+        && data.nombre.size() <= 100
+        && data.cedula is string
+        && data.cedula.matches('^[0-9]{1,20}$')
+        && data.createdBy is string
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
     match /registros/{recordId} {
       allow read: if isAdmin();
 
@@ -89,6 +117,25 @@ service cloud.firestore {
 
       allow update: if isAdmin()
         && isValidRecord()
+        && uidNotModified()
+        && request.resource.data.createdAt == resource.data.createdAt
+        && request.resource.data.updatedAt == request.time;
+
+      allow delete: if isAdmin();
+    }
+
+    match /nomina/{employeeId} {
+      allow read: if isAdmin();
+
+      allow create: if isAdmin()
+        && isValidNominaEmployee()
+        && uidUnchanged()
+        && isOwner(request.resource.data.createdBy)
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.updatedAt == request.time;
+
+      allow update: if isAdmin()
+        && isValidNominaEmployee()
         && uidNotModified()
         && request.resource.data.createdAt == resource.data.createdAt
         && request.resource.data.updatedAt == request.time;
