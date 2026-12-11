@@ -10,8 +10,8 @@
     <link rel="icon" type="image/png" sizes="16x16" href="/assets/favicon-16.png">
     <link rel="apple-touch-icon" href="/assets/apple-touch-icon.png">
     <link rel="manifest" href="/manifest.webmanifest">
-    <link rel="stylesheet" href="./styles.css?v=account-menu-20261211">
-    <script type="module" src="./app.js?v=signup-20261211"></script>
+    <link rel="stylesheet" href="./styles.css?v=nomina-inicial-20261211">
+    <script type="module" src="./app.js?v=nomina-inicial-20261211"></script>
   </head>
   <body>
     <main id="auth-view" class="auth-screen">
@@ -253,10 +253,7 @@
                 <p>Perfiles del personal y asignaciones de cada jornada.</p>
               </div>
               <div class="heading-actions employee-actions">
-                <button id="export-employees" class="button button-secondary" type="button"><span>↧</span> Exportar CSV</button>
-                <button id="import-employees" class="button button-secondary" type="button"><span>↥</span> Importar CSV</button>
                 <button id="new-employee" class="button button-primary" type="button"><span class="plus">＋</span> Nueva persona</button>
-                <input id="employee-csv-input" type="file" accept=".csv,text/csv" hidden>
               </div>
             </div>
             <section class="panel records-panel full-records-panel employee-panel">
@@ -392,13 +389,6 @@
       </form>
     </dialog>
 
-    <dialog id="csv-preview-dialog" class="record-dialog wide-dialog import-dialog">
-      <div class="dialog-head"><div><span class="panel-kicker">IMPORTACIÓN DE NÓMINA</span><h2>Separar nombres y apellidos</h2></div><button id="close-csv-preview" class="close-button" type="button" aria-label="Cerrar">×</button></div>
-      <p class="dialog-intro">El archivo solo trae el nombre completo y la cédula. Corrige manualmente cada fila; ningún nombre se separa automáticamente.</p>
-      <div class="table-scroll import-table-scroll"><table><thead><tr><th>NOMBRES</th><th>APELLIDOS</th><th>CÉDULA</th></tr></thead><tbody id="csv-preview-rows"></tbody></table></div>
-      <p id="csv-preview-error" class="form-error" role="alert" aria-live="polite"></p>
-      <div class="dialog-actions"><button id="cancel-csv-import" class="button button-secondary" type="button">Cancelar</button><button id="confirm-csv-import" class="button button-primary" type="button">Importar personas</button></div>
-    </dialog>
     <dialog id="temporary-password-dialog" class="record-dialog compact-dialog">
       <div class="dialog-head"><div><span class="panel-kicker">RESTABLECIMIENTO APROBADO</span><h2>Contraseña temporal</h2></div><button id="close-temporary-password" class="close-button" type="button" aria-label="Cerrar">×</button></div>
       <p class="dialog-intro">Firebase ya la aplicó a la cuenta. Entrégala al usuario por un canal seguro; se le exigirá cambiarla antes de acceder a la app. Solo se muestra ahora.</p>

@@ -200,6 +200,7 @@ tbody tr:hover { background: #fffdf9; }
 .row-actions { display: flex; justify-content: end; gap: 3px; }
 .row-action { width: 25px; height: 25px; display: grid; place-items: center; border: 0; border-radius: 5px; color: #8f9ba7; background: transparent; font-size: 13px; }
 .row-action:hover { color: #3b5872; background: #eee8de; }
+#nomina-rows .row-action { width: auto; min-height: 36px; padding: 0 8px; color: #3b5872; }
 .empty-row { padding: 29px 10px !important; color: #8995a2 !important; text-align: center; font-size: 11px !important; }
 .page-footer { display: flex; justify-content: space-between; gap: 10px; margin-top: 20px; color: #9ea8b3; font: 8px var(--mono); letter-spacing: .45px; }
 .full-records-panel { min-height: 430px; padding-bottom: 12px; }

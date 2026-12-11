@@ -260,7 +260,7 @@ service cloud.firestore {
         ])
         && data.keys().hasOnly([
           'nombres', 'apellidos', 'cedula', 'telefono', 'direccion',
-          'nacionalidad', 'edad', 'sexo', 'activo', 'createdBy',
+          'nacionalidad', 'edad', 'sexo', 'activo', 'retirado', 'createdBy',
           'createdAt', 'updatedAt'
         ])
         && validString(data.nombres, 1, 100)
@@ -277,6 +277,9 @@ service cloud.firestore {
           || (data.edad is int && data.edad >= 0 && data.edad <= 120))
         && data.sexo in ['Femenino', 'Masculino', 'Otro', 'No especifica']
         && data.activo is bool
+        && (!('retirado' in data)
+          || (data.retirado is bool
+            && (data.retirado == false || data.activo == false)))
         && data.createdBy is string
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;

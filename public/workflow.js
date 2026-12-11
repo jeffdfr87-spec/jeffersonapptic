@@ -64,7 +64,6 @@ export function mountWorkflow({ db, user, isAdmin, isRootAdmin, showToast, dateI
   const assignmentDialog = document.getElementById("assignment-dialog");
   const weighDialog = document.getElementById("weigh-dialog");
   const companyDialog = document.getElementById("company-dialog");
-  const csvPreviewDialog = document.getElementById("csv-preview-dialog");
   const resetDialog = document.getElementById("temporary-password-dialog");
 
   const assignmentId = (date, shift, employeeId, companyId) => `${date}_${shift}_${employeeId}_${companyId}`;
@@ -276,20 +275,25 @@ export function mountWorkflow({ db, user, isAdmin, isRootAdmin, showToast, dateI
   function renderEmployeeTable() {
     const search = document.getElementById("employee-search").value.trim().toLocaleLowerCase("es-EC");
     const visible = employees.filter((item) => {
+      if (item.retirado === true) return false;
       const haystack = `${item.nombres || ""} ${item.apellidos || ""} ${item.cedula || ""}`.toLocaleLowerCase("es-EC");
       return haystack.includes(search);
     });
     const tbody = document.getElementById("nomina-rows");
     if (!visible.length) {
-      tbody.innerHTML = `<tr><td class="empty-row" colspan="6">${employees.length ? "No se encontraron personas." : "Importa el CSV o agrega la primera persona."}</td></tr>`;
+      tbody.innerHTML = `<tr><td class="empty-row" colspan="6">${employees.some((item) => !item.retirado) ? "No se encontraron personas." : "Agrega la primera persona."}</td></tr>`;
     } else {
       tbody.innerHTML = visible.map((item) => {
         const mine = item.createdBy === user.uid;
         const adminOwner = appAdmin && !mine ? `<small class="owner-note">${escapeHtml(accessUsers.find((record) => record.id === item.createdBy)?.email || "Otro usuario")}</small>` : "";
         const actions = mine
-          ? `<div class="row-actions"><button class="row-action" data-employee-action="edit" data-id="${escapeHtml(item.id)}" title="Editar perfil" aria-label="Editar persona">✎</button><button class="row-action" data-employee-action="toggle" data-id="${escapeHtml(item.id)}" title="${item.activo === false ? "Reactivar" : "Archivar"}" aria-label="${item.activo === false ? "Reactivar" : "Archivar"} persona">${item.activo === false ? "↻" : "⌑"}</button></div>`
+          ? `<div class="row-actions">
+              <button class="row-action" data-employee-action="edit" data-id="${escapeHtml(item.id)}">Editar</button>
+              <button class="row-action" data-employee-action="toggle" data-id="${escapeHtml(item.id)}">${item.activo === false ? "Reactivar" : "Suspender"}</button>
+              <button class="row-action" data-employee-action="remove" data-id="${escapeHtml(item.id)}">Quitar</button>
+            </div>`
           : `<span class="readonly-label">Solo consulta</span>`;
-        return `<tr><td class="employee-name-cell">${escapeHtml(item.nombres)}</td><td class="employee-name-cell">${escapeHtml(item.apellidos)}${adminOwner}</td><td class="employee-cedula-cell">${escapeHtml(item.cedula)}</td><td>${item.edad == null ? "—" : escapeHtml(item.edad)}</td><td><span class="status-pill ${item.activo === false ? "status-muted" : "status-approved"}">${item.activo === false ? "Inactivo" : "Activo"}</span></td><td>${actions}</td></tr>`;
+        return `<tr><td class="employee-name-cell">${escapeHtml(item.nombres)}</td><td class="employee-name-cell">${escapeHtml(item.apellidos)}${adminOwner}</td><td class="employee-cedula-cell">${escapeHtml(item.cedula)}</td><td>${item.edad == null ? "—" : escapeHtml(item.edad)}</td><td><span class="status-pill ${item.activo === false ? "status-muted" : "status-approved"}">${item.activo === false ? "Suspendido" : "Activo"}</span></td><td>${actions}</td></tr>`;
       }).join("");
     }
     document.getElementById("employee-record-count").textContent = `${visible.length} ${visible.length === 1 ? "persona" : "personas"}`;
@@ -535,119 +539,6 @@ export function mountWorkflow({ db, user, isAdmin, isRootAdmin, showToast, dateI
     } catch (error) {
       console.error("No se pudo guardar el perfil", error);
       errorBox.textContent = error instanceof Error ? error.message : "No se pudo guardar. Comprueba tu conexión e inténtalo otra vez.";
-    } finally {
-      button.disabled = false;
-    }
-  }
-
-  function parseCsvRows(text, delimiter) {
-    const rows = [];
-    let row = [];
-    let field = "";
-    let quoted = false;
-    for (let index = 0; index < text.length; index += 1) {
-      const char = text[index];
-      if (char === '"') {
-        if (quoted && text[index + 1] === '"') { field += '"'; index += 1; }
-        else quoted = !quoted;
-      } else if (!quoted && char === delimiter) {
-        row.push(field); field = "";
-      } else if (!quoted && (char === "\n" || char === "\r")) {
-        row.push(field);
-        if (row.some((value) => value.trim())) rows.push(row);
-        row = []; field = "";
-        if (char === "\r" && text[index + 1] === "\n") index += 1;
-      } else field += char;
-    }
-    row.push(field);
-    if (row.some((value) => value.trim())) rows.push(row);
-    return rows;
-  }
-
-  function parseEmployeeCsv(text) {
-    const normalize = (value) => String(value || "").replace(/^\uFEFF/, "").trim().normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
-    let rows = parseCsvRows(text, ";");
-    let headerIndex = rows.findIndex((row) => row.map(normalize).some((value) => value.includes("cedula")) && row.map(normalize).some((value) => value.includes("personal")));
-    if (headerIndex < 0) {
-      rows = parseCsvRows(text, ",");
-      headerIndex = rows.findIndex((row) => row.map(normalize).some((value) => value.includes("cedula")) && row.map(normalize).some((value) => value.includes("personal")));
-    }
-    if (headerIndex < 0) throw new Error("No se encontraron las columnas de personal y cédula.");
-    const headers = rows[headerIndex].map(normalize);
-    const nameIndex = headers.findIndex((value) => value.includes("personal"));
-    const idIndex = headers.findIndex((value) => value.includes("cedula"));
-    const result = rows.slice(headerIndex + 1).map((values) => ({
-      sourceName: String(values[nameIndex] || "").trim(),
-      nombres: String(values[nameIndex] || "").trim(),
-      apellidos: "",
-      cedula: String(values[idIndex] || "").trim()
-    })).filter((item) => item.sourceName || item.cedula);
-    if (!result.length) throw new Error("El archivo no contiene filas de personal.");
-    if (result.some((item) => !item.sourceName || !/^[0-9]{1,20}$/.test(item.cedula))) throw new Error("Revisa el archivo: cada fila necesita un nombre completo y cédula numérica.");
-    return result;
-  }
-
-  let pendingImport = [];
-  function renderCsvPreview() {
-    const tbody = document.getElementById("csv-preview-rows");
-    tbody.innerHTML = pendingImport.map((item, index) => `<tr><td><small class="source-name">Archivo: ${escapeHtml(item.sourceName)}</small><input data-import-names="${index}" value="${escapeHtml(item.nombres)}" maxlength="100" aria-label="Nombres fila ${index + 1}"></td><td><input data-import-surnames="${index}" value="${escapeHtml(item.apellidos)}" maxlength="100" aria-label="Apellidos fila ${index + 1}" required></td><td class="employee-cedula-cell">${escapeHtml(item.cedula)}</td></tr>`).join("");
-  }
-
-  async function importCsv(file) {
-    if (file.size > 2_000_000) throw new Error("El CSV supera el tamaño máximo de 2 MB.");
-    const bytes = new Uint8Array(await file.arrayBuffer());
-    let text;
-    try { text = new TextDecoder("utf-8", { fatal: true }).decode(bytes); }
-    catch { text = new TextDecoder("windows-1252").decode(bytes); }
-    pendingImport = parseEmployeeCsv(text);
-    renderCsvPreview();
-    csvPreviewDialog.showModal();
-  }
-
-  async function commitCsvImport() {
-    const errorBox = document.getElementById("csv-preview-error");
-    errorBox.textContent = "";
-    const rows = pendingImport.map((item, index) => ({
-      ...item,
-      nombres: document.querySelector(`[data-import-names="${index}"]`).value.trim(),
-      apellidos: document.querySelector(`[data-import-surnames="${index}"]`).value.trim()
-    }));
-    if (rows.some((item) => !item.nombres || !item.apellidos || item.nombres.length > 100 || item.apellidos.length > 100)) {
-      errorBox.textContent = "Completa y separa manualmente nombres y apellidos en todas las filas.";
-      return;
-    }
-    if (rows.length > 450) {
-      errorBox.textContent = "El archivo supera 450 personas. Divide el CSV antes de importarlo.";
-      return;
-    }
-    const button = document.getElementById("confirm-csv-import");
-    button.disabled = true;
-    try {
-      const batch = writeBatch(db);
-      rows.forEach((item) => {
-        const reference = doc(collection(db, "employees"));
-        batch.set(reference, {
-          nombres: item.nombres,
-          apellidos: item.apellidos,
-          cedula: item.cedula,
-          telefono: "",
-          direccion: "",
-          nacionalidad: "",
-          edad: null,
-          sexo: "No especifica",
-          activo: true,
-          createdBy: user.uid,
-          createdAt: serverTimestamp(),
-          updatedAt: serverTimestamp()
-        });
-      });
-      await batch.commit();
-      csvPreviewDialog.close();
-      pendingImport = [];
-      toast(`Se importaron ${rows.length} personas. Completa los datos opcionales desde su perfil.`);
-    } catch (error) {
-      console.error("No se pudo importar NOMINA", error);
-      errorBox.textContent = "No se pudo importar. Comprueba el acceso y vuelve a intentarlo.";
     } finally {
       button.disabled = false;
     }
@@ -1050,23 +941,6 @@ export function mountWorkflow({ db, user, isAdmin, isRootAdmin, showToast, dateI
     }
   }
 
-  async function exportEmployeesCsv() {
-    const list = employees.filter((item) => item.activo !== false && (appAdmin || item.createdBy === user.uid));
-    if (!list.length) {
-      toast("No hay personas para exportar.", true);
-      return;
-    }
-    const columns = ["Nombres", "Apellidos", "Cédula", "Teléfono", "Dirección", "Nacionalidad", "Edad", "Sexo"];
-    const rows = list.map((item) => [item.nombres, item.apellidos, item.cedula, item.telefono, item.direccion, item.nacionalidad, item.edad ?? "", item.sexo]);
-    const csv = [columns, ...rows].map((row) => row.map((value) => `"${String(value ?? "").replace(/"/g, '""')}"`).join(",")).join("\r\n");
-    const url = URL.createObjectURL(new Blob(["\uFEFF" + csv], { type: "text/csv;charset=utf-8" }));
-    const anchor = document.createElement("a");
-    anchor.href = url;
-    anchor.download = `nomina-${workDate}.csv`;
-    anchor.click();
-    URL.revokeObjectURL(url);
-  }
-
   function onCompanyChange() {
     const value = companySelect.value;
     if (value === "__create__") {
@@ -1101,14 +975,6 @@ export function mountWorkflow({ db, user, isAdmin, isRootAdmin, showToast, dateI
   on(dateInput, "change", onDateChange);
   on(document.getElementById("employee-search"), "input", renderEmployeeTable);
   on(document.getElementById("new-employee"), "click", () => showEmployeeDialog());
-  on(document.getElementById("import-employees"), "click", () => document.getElementById("employee-csv-input").click());
-  on(document.getElementById("employee-csv-input"), "change", async (event) => {
-    const file = event.target.files?.[0];
-    if (!file) return;
-    try { await importCsv(file); }
-    catch (error) { console.error("No se pudo leer el CSV", error); toast(error.message || "No se pudo leer el CSV.", true); }
-    finally { event.target.value = ""; }
-  });
   on(document.getElementById("employee-form"), "submit", saveEmployee);
   on(document.getElementById("close-employee-dialog"), "click", () => employeeDialog.close());
   on(document.getElementById("cancel-employee-dialog"), "click", () => employeeDialog.close());
@@ -1139,16 +1005,18 @@ export function mountWorkflow({ db, user, isAdmin, isRootAdmin, showToast, dateI
     const employee = employees.find((item) => item.id === button.dataset.id);
     if (!employee || employee.createdBy !== user.uid) return;
     if (button.dataset.employeeAction === "edit") showEmployeeDialog(employee);
-    if (button.dataset.employeeAction === "toggle") {
-      const next = employee.activo === false;
-      if (!next && !window.confirm(`¿Archivar a ${fullName(employee)}? Sus asignaciones y pesadas históricas se conservarán.`)) return;
+    if (["toggle", "remove"].includes(button.dataset.employeeAction)) {
+      const remove = button.dataset.employeeAction === "remove";
+      const next = !remove && employee.activo === false;
+      if (remove && !window.confirm(`¿Quitar a ${fullName(employee)} de la nómina? Se conservará su historial.`)) return;
       try {
-        await updateDoc(doc(db, "employees", employee.id), { activo: next, updatedAt: serverTimestamp() });
-        toast(next ? "Persona reactivada." : "Persona archivada; sus datos se conservaron.");
+        const changes = { activo: next, updatedAt: serverTimestamp() };
+        if (remove) changes.retirado = true;
+        await updateDoc(doc(db, "employees", employee.id), changes);
+        toast(remove ? "Persona retirada de la nómina." : next ? "Persona reactivada." : "Persona suspendida.");
       } catch (error) { console.error("No se pudo actualizar el perfil", error); toast("No se pudo cambiar el estado de la persona.", true); }
     }
   });
-  on(document.getElementById("export-employees"), "click", exportEmployeesCsv);
   on(document.getElementById("close-company-dialog"), "click", () => companyDialog.close());
   on(document.getElementById("cancel-company-dialog"), "click", () => companyDialog.close());
   on(document.getElementById("company-form"), "submit", createCompany);
@@ -1217,7 +1085,7 @@ export function mountWorkflow({ db, user, isAdmin, isRootAdmin, showToast, dateI
     if (activeEntriesUnsubscribe) activeEntriesUnsubscribe();
     unsubscribers.forEach((unsubscribe) => unsubscribe());
     handlers.forEach(([element, eventName, callback]) => element.removeEventListener(eventName, callback));
-    [employeeDialog, assignmentDialog, weighDialog, companyDialog, csvPreviewDialog, resetDialog].forEach((dialog) => { if (dialog?.open) dialog.close(); });
+    [employeeDialog, assignmentDialog, weighDialog, companyDialog, resetDialog].forEach((dialog) => { if (dialog?.open) dialog.close(); });
   };
 }
 
