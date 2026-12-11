@@ -23,7 +23,7 @@ import {
   where
 } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
 import { firebaseConfig } from "./firebase-config.js";
-import { mountWorkflow } from "./workflow.js?v=detalle-pesadas-20261211";
+import { mountWorkflow } from "./workflow.js?v=consulta-pesadas-20261211";
 import { getFunctions, httpsCallable } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-functions.js";
 
 const app = initializeApp(firebaseConfig);
@@ -110,7 +110,7 @@ function stopBusinessViews() {
   records = [];
   document.getElementById("records-rows").replaceChildren();
   document.getElementById("dashboard-rows").replaceChildren();
-  ["nomina-rows", "weigh-employee-rows", "weighing-entry-rows", "session-history-rows", "user-access-rows", "password-reset-rows", "assignment-list"]
+  ["nomina-rows", "weigh-employee-rows", "weighing-entry-rows", "session-history-rows", "user-access-rows", "password-reset-rows", "consultation-rows"]
     .forEach((id) => document.getElementById(id)?.replaceChildren());
 }
 
@@ -515,14 +515,14 @@ document.getElementById("period-filter").addEventListener("change", renderAll);
 document.getElementById("table-search").addEventListener("input", renderRecordsTable);
 
 function setView(name) {
-  const allowed = ["dashboard", "records", "nomina", "weighings", "admin"];
+  const allowed = ["dashboard", "records", "nomina", "weighings", "consultation", "admin"];
   const view = allowed.includes(name) && (name !== "admin" || isRootAdmin()) ? name : "dashboard";
   for (const key of allowed) {
     const section = document.getElementById("view-" + key);
     if (section) section.hidden = key !== view;
   }
   document.querySelectorAll(".nav-link").forEach((button) => button.classList.toggle("active", button.dataset.view === view));
-  const labels = { dashboard: "Resumen", records: "Registros", nomina: "NOMINA", weighings: "Pesadas", admin: "Administración" };
+  const labels = { dashboard: "Resumen", records: "Registros", nomina: "NOMINA", weighings: "Pesadas", consultation: "Consulta", admin: "Administración" };
   document.getElementById("breadcrumb-current").textContent = labels[view];
   document.dispatchEvent(new CustomEvent("fabimar:view", { detail: { view } }));
   if (view === "records") renderRecordsTable();

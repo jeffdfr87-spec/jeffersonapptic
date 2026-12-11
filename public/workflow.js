@@ -35,7 +35,6 @@ export function mountWorkflow({ db, user, isAdmin, isRootAdmin, showToast, dateI
   let activeEntriesUnsubscribe = null;
   let employees = [];
   let companies = [];
-  let assignments = [];
   let sessions = [];
   let activeEntries = [];
   let entriesOnline = false;
@@ -131,17 +130,13 @@ export function mountWorkflow({ db, user, isAdmin, isRootAdmin, showToast, dateI
   const dateInput = document.getElementById("work-date");
   const employeeDialog = document.getElementById("employee-dialog");
   const employeeForm = document.getElementById("employee-form");
-  const assignmentDialog = document.getElementById("assignment-dialog");
   const weighDialog = document.getElementById("weigh-dialog");
   const companyDialog = document.getElementById("company-dialog");
   const resetDialog = document.getElementById("temporary-password-dialog");
 
-  const assignmentId = (date, shift, employeeId, companyId) => `${date}_${shift}_${employeeId}_${companyId}`;
   const currentCompany = () => companies.find((item) => item.id === selectedCompanyId) || null;
   const fullName = (employee) => [employee?.nombres, employee?.apellidos].filter(Boolean).join(" ").trim();
   const ownedEmployees = () => employees.filter((item) => item.createdBy === user.uid && item.activo !== false);
-  const contextAssignments = (date = workDate, shift = selectedShift) => assignments.filter((item) => item.fecha === date && item.turno === shift && item.status === "active");
-  const activeAssignmentFor = (employeeId, date = workDate, shift = selectedShift) => contextAssignments(date, shift).find((item) => item.employeeId === employeeId);
   const sessionEntriesPath = (sessionId) => collection(db, "weighings", sessionId, "entries");
   const appAdmin = isAdmin === true;
   const rootAdmin = isRootAdmin === true;
@@ -178,7 +173,6 @@ export function mountWorkflow({ db, user, isAdmin, isRootAdmin, showToast, dateI
     document.getElementById("weighing-context-label").textContent = `${label} · Turno ${selectedShift} · ${date}`;
     const plant = document.querySelector(".plant-card span:nth-child(2)");
     if (plant) plant.innerHTML = `<strong>${escapeHtml(label)}</strong><small>Turno ${escapeHtml(selectedShift)} · ${escapeHtml(dateLabel(workDate))}</small>`;
-    document.getElementById("assignment-context").textContent = `${label} · Turno ${selectedShift} · ${date}`;
     refreshSessionContext();
   }
 
@@ -243,24 +237,9 @@ export function mountWorkflow({ db, user, isAdmin, isRootAdmin, showToast, dateI
       document.getElementById("nomina-count").textContent = employees.filter((item) => item.activo !== false).length;
       renderEmployeeTable();
       renderAssignedEmployees();
-      renderAssignmentList();
     }, (error) => {
       console.error("No se pudo cargar NOMINA", error);
       toast("No se pudo cargar NOMINA. Comprueba el acceso de esta cuenta.", true);
-    }));
-  }
-
-  function observeAssignments() {
-    const reference = collection(db, "dailyAssignments");
-    const assignmentQuery = appAdmin ? reference : query(reference, where("createdBy", "==", user.uid));
-    unsubscribers.push(onSnapshot(assignmentQuery, (snapshot) => {
-      assignments = snapshot.docs.map((item) => ({ id: item.id, ...item.data() }));
-      updateContextLabels();
-      renderAssignmentList();
-      renderAssignedEmployees();
-    }, (error) => {
-      console.error("No se pudieron cargar las asignaciones", error);
-      toast("No se pudieron cargar las asignaciones.", true);
     }));
   }
 
@@ -442,24 +421,6 @@ export function mountWorkflow({ db, user, isAdmin, isRootAdmin, showToast, dateI
     }).join("");
   }
 
-  function renderAssignmentList() {
-    const container = document.getElementById("assignment-list");
-    if (!container || !assignmentDialog.open) return;
-    const search = document.getElementById("assignment-search").value.trim().toLocaleLowerCase("es-EC");
-    const list = ownedEmployees().filter((employee) => `${employee.nombres} ${employee.apellidos} ${employee.cedula}`.toLocaleLowerCase("es-EC").includes(search));
-    if (!list.length) {
-      container.innerHTML = '<div class="empty-state">No hay personal activo que coincida.</div>';
-      return;
-    }
-    container.innerHTML = list.map((employee) => {
-      const active = activeAssignmentFor(employee.id);
-      const selectedHere = active?.companyId === selectedCompanyId;
-      const assignedCompany = active ? (companies.find((item) => item.id === active.companyId)?.name || "otra empresa") : "";
-      const meta = active ? (selectedHere ? "Asignado a esta jornada" : `Actualmente en ${escapeHtml(assignedCompany)} · al marcar se trasladará`) : "Sin asignar";
-      return `<label class="assignment-option"><input type="checkbox" data-assignment-employee="${escapeHtml(employee.id)}" ${selectedHere ? "checked" : ""}><span><strong>${escapeHtml(fullName(employee))}</strong><small>Cédula ${escapeHtml(employee.cedula)} · ${meta}</small></span></label>`;
-    }).join("");
-  }
-
   function setViewMode(event) {
     if (event.detail?.view === "nomina") renderEmployeeTable();
     if (event.detail?.view === "weighings") {
@@ -470,6 +431,102 @@ export function mountWorkflow({ db, user, isAdmin, isRootAdmin, showToast, dateI
     if (event.detail?.view === "admin" && rootAdmin) {
       renderUserAccess();
       renderPasswordResets();
+    }
+  }
+
+  function consultationPeriod(date, interval) {
+    if (interval === "month") return date.slice(0, 7) + "-01";
+    if (interval === "week") {
+      const monday = new Date(date + "T12:00:00Z");
+      monday.setUTCDate(monday.getUTCDate() - (monday.getUTCDay() + 6) % 7);
+      return monday.toISOString().slice(0, 10);
+    }
+    return date;
+  }
+
+  let consultationRows = [];
+  let consultationRange = null;
+  const consultationForm = document.getElementById("consultation-form");
+  const consultationFrom = document.getElementById("consultation-from");
+  const consultationTo = document.getElementById("consultation-to");
+  const consultationSearch = document.getElementById("consultation-person");
+  const consultationGrouping = document.getElementById("consultation-period");
+  const consultationStatus = document.getElementById("consultation-status");
+  const consultationBody = document.getElementById("consultation-rows");
+
+  const normalizeSearch = (text) => text.normalize("NFD").replace(/\p{Diacritic}/gu, "").trim().toLocaleLowerCase("es-EC");
+
+  function renderConsultation() {
+    if (!consultationRange) return;
+    const search = normalizeSearch(consultationSearch.value);
+    const interval = consultationGrouping.value;
+    const groups = new Map();
+    for (const entry of consultationRows) {
+      const name = fullName(entry);
+      if (!normalizeSearch(`${name} ${entry.apellidos || ""} ${entry.nombres || ""} ${entry.cedula}`).includes(search)) continue;
+      const period = consultationPeriod(entry.session.fecha, interval);
+      const key = `${period}/${entry.session.createdBy}/${entry.employeeId}`;
+      if (!groups.has(key)) groups.set(key, { period, name, cedula: entry.cedula, total: 0, entries: [] });
+      const group = groups.get(key);
+      group.total += Number(entry.netLb) || 0;
+      group.entries.push(entry);
+    }
+    const rows = [...groups.values()].sort((a, b) => b.period.localeCompare(a.period) || a.name.localeCompare(b.name, "es"));
+    const total = rows.reduce((sum, row) => sum + row.total, 0);
+    consultationStatus.textContent = rows.length
+      ? `${dateLabel(consultationRange.from)} al ${dateLabel(consultationRange.to)} · Total: ${number(total, 2)} lb netas`
+      : "No hay pesajes guardados que coincidan con la consulta.";
+    consultationBody.innerHTML = rows.map((row) => {
+      const period = interval === "month" ? dateLabel(row.period, { month: "long", year: "numeric" })
+        : interval === "week" ? `Semana del ${dateLabel(row.period)}` : dateLabel(row.period);
+      const detail = row.entries.map(({ session, netLb }) => {
+        const company = companies.find((item) => item.id === session.companyId)?.name || "Empresa";
+        return `<li>${escapeHtml(dateLabel(session.fecha))} · N.º ${escapeHtml(session.numero)} · ${escapeHtml(company)} · ${escapeHtml(session.turno)} · ${number(netLb, 2)} lb</li>`;
+      }).join("");
+      return `<tr><td>${escapeHtml(period)}</td><td>${escapeHtml(row.name)}</td><td>${escapeHtml(row.cedula)}</td><td>${row.entries.length}</td><td><strong>${number(row.total, 2)} lb</strong></td><td><details><summary>Ver pesajes</summary><ul>${detail}</ul></details></td></tr>`;
+    }).join("");
+  }
+
+  async function loadConsultation(event) {
+    event.preventDefault();
+    const from = consultationFrom.value;
+    const to = consultationTo.value;
+    consultationRange = null;
+    consultationRows = [];
+    consultationBody.replaceChildren();
+    if (!from || !to || from > to) {
+      consultationStatus.textContent = "Elige un rango de fechas válido.";
+      return;
+    }
+    const button = consultationForm.querySelector("button");
+    button.disabled = true;
+    consultationStatus.textContent = "Consultando pesadas…";
+    try {
+      const source = collection(db, "weighingSessions");
+      const sessionQuery = appAdmin ? query(source, where("fecha", ">=", from), where("fecha", "<=", to))
+        : query(source, where("createdBy", "==", user.uid));
+      const snapshot = await getDocsFromServer(sessionQuery);
+      const matching = snapshot.docs.map((item) => ({ id: item.id, ...item.data() }))
+        .filter((item) => item.status !== "void" && item.fecha >= from && item.fecha <= to)
+        .sort((a, b) => b.fecha.localeCompare(a.fecha) || b.numero - a.numero);
+      const results = [];
+      for (let offset = 0; offset < matching.length && !disposed; offset += 8) {
+        const batch = await Promise.all(matching.slice(offset, offset + 8).map(async (session) => {
+          const entries = await getDocsFromServer(sessionEntriesPath(session.id));
+          return entries.docs.map((entry) => ({ ...entry.data(), session }));
+        }));
+        for (const entries of batch) results.push(...entries);
+      }
+      if (disposed) return;
+      consultationRows = results;
+      consultationRange = { from, to };
+      renderConsultation();
+    } catch (error) {
+      if (disposed) return;
+      console.error("No se pudo consultar el historial de pesadas", error);
+      consultationStatus.textContent = "No se pudo consultar el historial. Revisa la conexión e inténtalo de nuevo.";
+    } finally {
+      if (!disposed) button.disabled = false;
     }
   }
 
@@ -630,66 +687,6 @@ export function mountWorkflow({ db, user, isAdmin, isRootAdmin, showToast, dateI
     } catch (error) {
       console.error("No se pudo guardar el perfil", error);
       errorBox.textContent = error instanceof Error ? error.message : "No se pudo guardar. Comprueba tu conexión e inténtalo otra vez.";
-    } finally {
-      button.disabled = false;
-    }
-  }
-
-  function showAssignmentDialog() {
-    document.getElementById("assignment-error").textContent = "";
-    document.getElementById("assignment-search").value = "";
-    renderAssignmentList();
-    assignmentDialog.showModal();
-    renderAssignmentList();
-  }
-
-  async function saveAssignments(event) {
-    event.preventDefault();
-    const errorBox = document.getElementById("assignment-error");
-    errorBox.textContent = "";
-    const chosen = new Set([...document.querySelectorAll("[data-assignment-employee]:checked")].map((input) => input.dataset.assignmentEmployee));
-    const ownRoster = ownedEmployees();
-    const batch = writeBatch(db);
-    let writes = 0;
-    for (const employee of ownRoster) {
-      const active = assignments.filter((item) => item.employeeId === employee.id && item.fecha === workDate && item.turno === selectedShift && item.status === "active" && item.createdBy === user.uid);
-      const selected = chosen.has(employee.id);
-      const currentAtCompany = active.find((item) => item.companyId === selectedCompanyId);
-      if (selected && !currentAtCompany) {
-        active.forEach((item) => { batch.update(doc(db, "dailyAssignments", item.id), { status: "cancelled", updatedAt: serverTimestamp() }); writes += 1; });
-        const targetId = assignmentId(workDate, selectedShift, employee.id, selectedCompanyId);
-        const target = assignments.find((item) => item.id === targetId);
-        if (target) batch.update(doc(db, "dailyAssignments", targetId), { status: "active", updatedAt: serverTimestamp() });
-        else batch.set(doc(db, "dailyAssignments", targetId), {
-          employeeId: employee.id,
-          companyId: selectedCompanyId,
-          fecha: workDate,
-          turno: selectedShift,
-          assignedBy: user.uid,
-          createdBy: user.uid,
-          createdAt: serverTimestamp(),
-          updatedAt: serverTimestamp(),
-          status: "active"
-        });
-        writes += 1;
-      } else if (!selected && currentAtCompany) {
-        batch.update(doc(db, "dailyAssignments", currentAtCompany.id), { status: "cancelled", updatedAt: serverTimestamp() });
-        writes += 1;
-      }
-    }
-    if (writes > 450) {
-      errorBox.textContent = "Hay demasiados cambios de asignación en una sola operación.";
-      return;
-    }
-    const button = document.getElementById("save-assignments");
-    button.disabled = true;
-    try {
-      if (writes) await batch.commit();
-      assignmentDialog.close();
-      toast(writes ? "Asignación guardada." : "La asignación no tuvo cambios.");
-    } catch (error) {
-      console.error("No se pudo guardar la asignación", error);
-      errorBox.textContent = "No se pudo guardar la asignación. Vuelve a intentarlo.";
     } finally {
       button.disabled = false;
     }
@@ -1081,7 +1078,6 @@ export function mountWorkflow({ db, user, isAdmin, isRootAdmin, showToast, dateI
     companyBeforeCreate = value;
     selectedCompanyId = value;
     updateContextLabels();
-    renderAssignmentList();
     renderAssignedEmployees();
     renderSessionHistory();
   }
@@ -1148,12 +1144,6 @@ export function mountWorkflow({ db, user, isAdmin, isRootAdmin, showToast, dateI
   on(document.getElementById("cancel-company-dialog"), "click", () => companyDialog.close());
   on(document.getElementById("company-form"), "submit", createCompany);
   on(companyDialog, "click", (event) => { if (event.target === companyDialog) companyDialog.close(); });
-  on(document.getElementById("assign-workers"), "click", showAssignmentDialog);
-  on(document.getElementById("close-assignment-dialog"), "click", () => assignmentDialog.close());
-  on(document.getElementById("cancel-assignment-dialog"), "click", () => assignmentDialog.close());
-  on(document.getElementById("assignment-search"), "input", renderAssignmentList);
-  on(document.getElementById("assignment-form"), "submit", saveAssignments);
-  on(assignmentDialog, "click", (event) => { if (event.target === assignmentDialog) assignmentDialog.close(); });
   on(document.getElementById("create-session"), "click", createWeighingSession);
   on(document.getElementById("close-session"), "click", closeWeighingSession);
   on(document.getElementById("weigh-employee-search"), "input", renderAssignedEmployees);
@@ -1174,6 +1164,13 @@ export function mountWorkflow({ db, user, isAdmin, isRootAdmin, showToast, dateI
     if (session) exportSession(session);
   });
   on(document, "fabimar:view", setViewMode);
+  consultationFrom.value = dateInZone().slice(0, 7) + "-01";
+  consultationTo.value = dateInZone();
+  consultationStatus.textContent = "";
+  consultationForm.querySelector("button").disabled = false;
+  on(consultationForm, "submit", loadConsultation);
+  on(consultationSearch, "input", renderConsultation);
+  on(consultationGrouping, "change", renderConsultation);
   on(document.getElementById("user-status-filter"), "change", renderUserAccess);
   on(document.getElementById("user-access-rows"), "click", (event) => {
     const button = event.target.closest("[data-user-action]");
@@ -1202,7 +1199,6 @@ export function mountWorkflow({ db, user, isAdmin, isRootAdmin, showToast, dateI
   });
   observeCompanies();
   observeEmployees();
-  observeAssignments();
   observeSessions();
   observeAdminCollections();
   readOutbox();
@@ -1228,7 +1224,7 @@ export function mountWorkflow({ db, user, isAdmin, isRootAdmin, showToast, dateI
     if (activeEntriesUnsubscribe) activeEntriesUnsubscribe();
     unsubscribers.forEach((unsubscribe) => unsubscribe());
     handlers.forEach(([element, eventName, callback]) => element.removeEventListener(eventName, callback));
-    [employeeDialog, assignmentDialog, weighDialog, companyDialog, resetDialog].forEach((dialog) => { if (dialog?.open) dialog.close(); });
+    [employeeDialog, weighDialog, companyDialog, resetDialog].forEach((dialog) => { if (dialog?.open) dialog.close(); });
   };
 }
 

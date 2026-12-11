@@ -10,8 +10,8 @@
     <link rel="icon" type="image/png" sizes="16x16" href="/assets/favicon-16.png">
     <link rel="apple-touch-icon" href="/assets/apple-touch-icon.png">
     <link rel="manifest" href="/manifest.webmanifest">
-    <link rel="stylesheet" href="./styles.css?v=nomina-inicial-20261211">
-    <script type="module" src="./app.js?v=detalle-pesadas-20261211"></script>
+    <link rel="stylesheet" href="./styles.css?v=consulta-pesadas-20261211">
+    <script type="module" src="./app.js?v=consulta-pesadas-20261211"></script>
   </head>
   <body>
     <main id="auth-view" class="auth-screen">
@@ -94,6 +94,7 @@
           <button class="nav-link" data-view="records" type="button"><span class="nav-icon">☷</span> Registros <span id="nav-count" class="nav-count">0</span></button>
           <button class="nav-link" data-view="nomina" type="button"><span class="nav-icon">♙</span> NOMINA <span id="nomina-count" class="nav-count">0</span></button>
           <button class="nav-link" data-view="weighings" type="button"><span class="nav-icon">⚖</span> Pesadas</button>
+          <button class="nav-link" data-view="consultation" type="button"><span class="nav-icon" aria-hidden="true">⌕</span> Consulta</button>
           <button id="admin-nav" class="nav-link" data-view="admin" type="button" hidden><span class="nav-icon">⚙</span> Administración <span id="pending-count" class="nav-count">0</span></button>
         </nav>
         <div class="sidebar-bottom">
@@ -250,7 +251,7 @@
               <div>
                 <div class="eyebrow"><span class="live-dot"></span> PERSONAL DE DESCABEZADO</div>
                 <h1>Gestión de <em>NOMINA</em></h1>
-                <p>Perfiles del personal y asignaciones de cada jornada.</p>
+                <p>Perfiles y estado del personal.</p>
               </div>
               <div class="heading-actions employee-actions">
                 <button id="new-employee" class="button button-primary" type="button"><span class="plus">＋</span> Nueva persona</button>
@@ -276,7 +277,7 @@
           <section id="view-weighings" class="page-view" hidden>
             <div class="page-heading records-page-heading">
               <div><div class="eyebrow"><span class="live-dot"></span> AVANCE POR PERSONAL</div><h1>Registro de <em>pesadas</em></h1><p id="weighing-context-label">Selecciona la empresa, el turno y la fecha.</p></div>
-              <div class="heading-actions"><button id="assign-workers" class="button button-secondary" type="button">Asignar personal</button><button id="create-session" class="button button-primary" type="button"><span class="plus">＋</span> Crear pesada</button><button id="close-session" class="button button-secondary" type="button" hidden>Cerrar pesada</button></div>
+              <div class="heading-actions"><button id="create-session" class="button button-primary" type="button"><span class="plus">＋</span> Crear pesada</button><button id="close-session" class="button button-secondary" type="button" hidden>Cerrar pesada</button></div>
             </div>
             <section id="session-summary" class="session-summary" hidden>
               <div><span class="panel-kicker">PESADA ABIERTA</span><strong id="session-number">N.º —</strong><span id="session-detail"></span></div>
@@ -295,6 +296,21 @@
             <section class="panel records-panel full-records-panel">
               <div class="records-toolbar"><div><span class="panel-kicker">HISTORIAL</span><h2>Pesadas anteriores</h2></div><span id="session-count" class="record-count">0 sesiones</span></div>
               <div class="table-scroll"><table><thead><tr><th>NÚMERO</th><th>FECHA</th><th>TURNO</th><th>EMPRESA</th><th>ESTADO</th><th>LIBRAS NETAS</th><th></th></tr></thead><tbody id="session-history-rows"></tbody></table></div>
+            </section>
+          </section>
+
+          <section id="view-consultation" class="page-view" hidden>
+            <div class="page-heading"><h1>Consulta de <em>pesadas</em></h1></div>
+            <section class="panel records-panel full-records-panel">
+              <form id="consultation-form" class="consultation-filters">
+                <label>Persona<input id="consultation-person" type="search" placeholder="Nombre, apellido o cédula"></label>
+                <label>Desde<input id="consultation-from" type="date" required></label>
+                <label>Hasta<input id="consultation-to" type="date" required></label>
+                <label>Agrupar por<select id="consultation-period"><option value="day">Día</option><option value="week">Semana</option><option value="month">Mes</option></select></label>
+                <button class="button button-primary" type="submit">Consultar</button>
+              </form>
+              <p id="consultation-status" class="consultation-status" role="status"></p>
+              <div class="table-scroll"><table><thead><tr><th>PERIODO</th><th>PERSONA</th><th>CÉDULA</th><th>PESAJES</th><th>LIBRAS NETAS</th><th>DETALLE</th></tr></thead><tbody id="consultation-rows"></tbody></table></div>
             </section>
           </section>
 
@@ -363,16 +379,6 @@
       </form>
     </dialog>
 
-    <dialog id="assignment-dialog" class="record-dialog wide-dialog">
-      <form id="assignment-form" method="dialog">
-        <div class="dialog-head"><div><span class="panel-kicker">ASIGNACIÓN DEL TURNO</span><h2>Personal para esta jornada</h2></div><button id="close-assignment-dialog" class="close-button" type="button" aria-label="Cerrar">×</button></div>
-        <p id="assignment-context" class="dialog-intro"></p>
-        <label class="search-box assignment-search"><span aria-hidden="true">⌕</span><input id="assignment-search" type="search" placeholder="Buscar nombre, apellido o cédula" aria-label="Buscar personal para asignar"></label>
-        <div id="assignment-list" class="assignment-list"></div>
-        <p id="assignment-error" class="form-error" role="alert" aria-live="polite"></p>
-        <div class="dialog-actions"><button id="cancel-assignment-dialog" class="button button-secondary" type="button">Cancelar</button><button id="save-assignments" class="button button-primary" type="submit">Guardar asignación</button></div>
-      </form>
-    </dialog>
 
     <dialog id="weigh-dialog" class="record-dialog weighing-dialog">
       <form id="weigh-form" method="dialog">

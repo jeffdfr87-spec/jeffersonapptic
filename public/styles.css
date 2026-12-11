@@ -201,6 +201,13 @@ tbody tr:hover { background: #fffdf9; }
 .row-action { width: 25px; height: 25px; display: grid; place-items: center; border: 0; border-radius: 5px; color: #8f9ba7; background: transparent; font-size: 13px; }
 .row-action:hover { color: #3b5872; background: #eee8de; }
 #nomina-rows .row-action { width: auto; min-height: 36px; padding: 0 8px; color: #3b5872; }
+.consultation-filters { display: flex; flex-wrap: wrap; align-items: end; gap: 12px; padding: 18px 24px; }
+.consultation-filters label { display: grid; flex: 1 1 135px; gap: 6px; }
+.consultation-filters label:first-child { flex-basis: 210px; }
+.consultation-filters input, .consultation-filters select { width: 100%; min-width: 0; padding: 10px; border: 1px solid var(--line); border-radius: 8px; background: white; color: inherit; font: inherit; }
+.consultation-status { padding: 0 24px 12px; }
+#consultation-rows details summary { cursor: pointer; }
+#consultation-rows details ul { padding-inline-start: 16px; }
 .empty-row { padding: 29px 10px !important; color: #8995a2 !important; text-align: center; font-size: 11px !important; }
 .page-footer { display: flex; justify-content: space-between; gap: 10px; margin-top: 20px; color: #9ea8b3; font: 8px var(--mono); letter-spacing: .45px; }
 .full-records-panel { min-height: 430px; padding-bottom: 12px; }
