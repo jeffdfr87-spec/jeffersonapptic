@@ -11,7 +11,7 @@
     <link rel="apple-touch-icon" href="/assets/apple-touch-icon.png">
     <link rel="manifest" href="/manifest.webmanifest">
     <link rel="stylesheet" href="./styles.css?v=account-menu-20261211">
-    <script type="module" src="./app.js?v=auto-roster-20261211"></script>
+    <script type="module" src="./app.js?v=signup-20261211"></script>
   </head>
   <body>
     <main id="auth-view" class="auth-screen">
@@ -31,7 +31,7 @@
           <p id="login-error" class="form-error" role="alert" aria-live="polite"></p>
           <button class="button button-primary login-button" type="submit">Ingresar <span aria-hidden="true">↗</span></button>
         </form>
-        <button id="show-register" class="auth-switch" type="button">Solicitar acceso</button>
+        <button id="show-register" class="button button-secondary login-button" type="button" aria-controls="register-form">Crear cuenta</button>
         <button id="show-recovery" class="auth-switch" type="button">¿Olvidaste tu contraseña?</button>
         <form id="register-form" class="login-form register-form" hidden>
           <label for="register-name">Nombre</label>
@@ -42,9 +42,9 @@
           <input id="register-password" name="password" type="password" minlength="8" autocomplete="new-password" required>
           <label for="register-confirm">Confirmar contraseña</label>
           <input id="register-confirm" name="confirm" type="password" minlength="8" autocomplete="new-password" required>
-          <p class="auth-note">No se requiere verificar el correo. El acceso se habilita cuando el administrador aprueba la solicitud.</p>
+          <p class="auth-note">Tu cuenta quedará pendiente hasta que el administrador apruebe la solicitud.</p>
           <p id="register-error" class="form-error" role="alert" aria-live="polite"></p>
-          <button class="button button-primary login-button" type="submit">Enviar solicitud <span aria-hidden="true">↗</span></button>
+          <button class="button button-primary login-button" type="submit">Enviar solicitud de aprobación</button>
           <button id="show-login" class="auth-switch" type="button">Volver a ingresar</button>
         </form>
         <form id="recovery-form" class="login-form register-form" hidden>

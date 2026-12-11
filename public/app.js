@@ -335,7 +335,7 @@ registerForm.addEventListener("submit", async (event) => {
       : "No se pudo crear la cuenta. Revisa los datos e inténtalo de nuevo.");
   } finally {
     button.disabled = false;
-    button.innerHTML = 'Enviar solicitud <span aria-hidden="true">↗</span>';
+    button.textContent = "Enviar solicitud de aprobación";
   }
 });
 
