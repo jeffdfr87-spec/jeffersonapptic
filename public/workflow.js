@@ -23,7 +23,7 @@ const DEFAULT_COMPANY_ID = "zhonglian";
 const DEFAULT_PHOTO = "/assets/fabimar-logo.webp";
 const MAX_PHOTO_DATA_URL = 650_000;
 
-export function mountWorkflow({ db, user, company, workContext, isAdmin, isRootAdmin, showToast, dateInZone, dateLabel, number, escapeHtml }) {
+export function mountWorkflow({ db, user, company, companies, workContext, isAdmin, isRootAdmin, showToast, dateInZone, dateLabel, number, escapeHtml }) {
   const functions = getFunctions(getApp(), "southamerica-west1");
   const handlers = [];
   const unsubscribers = [];
@@ -133,6 +133,10 @@ export function mountWorkflow({ db, user, company, workContext, isAdmin, isRootA
   const sessionEntriesPath = (sessionId) => collection(db, "weighings", sessionId, "entries");
   const appAdmin = isAdmin === true;
   const rootAdmin = isRootAdmin === true;
+  const companyNames = new Map(companies.map(({ id, name }) => [id, name]));
+  const companyName = (id = DEFAULT_COMPANY_ID) => companyNames.get(id) || id;
+  const isDailySession = (item) => item.status !== "void" && item.fecha === workDate
+    && (appAdmin || (item.companyId === selectedCompanyId && item.turno === selectedShift));
 
   function statusText(status) {
     return ({ pending: "Pendiente", approved: "Aprobado", rejected: "Rechazado", suspended: "Suspendido", deleted: "Dado de baja" })[status] || "Pendiente";
@@ -185,7 +189,7 @@ export function mountWorkflow({ db, user, company, workContext, isAdmin, isRootA
 
   function observeSessions() {
     const reference = collection(db, "weighingSessions");
-    const sessionQuery = appAdmin ? query(reference, where("companyId", "==", selectedCompanyId))
+    const sessionQuery = appAdmin ? reference
       : query(reference, where("createdBy", "==", user.uid), where("companyId", "==", selectedCompanyId));
     unsubscribers.push(onSnapshot(sessionQuery, (snapshot) => {
       sessions = snapshot.docs.map((item) => ({ id: item.id, ...item.data() }))
@@ -256,8 +260,7 @@ export function mountWorkflow({ db, user, company, workContext, isAdmin, isRootA
   }
 
   function observeHistoryEntries() {
-    const visibleSessions = sessions.filter((item) => item.status !== "void"
-      && item.companyId === selectedCompanyId && item.fecha === workDate && item.turno === selectedShift
+    const visibleSessions = sessions.filter((item) => isDailySession(item)
       && item.id !== activeSession?.id);
     const visibleIds = new Set(visibleSessions.map((item) => item.id));
     for (const [sessionId, unsubscribe] of historyEntryUnsubscribers) {
@@ -382,14 +385,14 @@ export function mountWorkflow({ db, user, company, workContext, isAdmin, isRootA
   function renderSessionHistory() {
     const tbody = document.getElementById("session-history-rows");
     if (!tbody) return;
-    const visible = sessions.filter((item) => item.status !== "void" && item.companyId === selectedCompanyId && item.fecha === workDate && item.turno === selectedShift);
+    const visible = sessions.filter((item) => isDailySession(item));
     document.getElementById("session-count").textContent = `${visible.length} ${visible.length === 1 ? "sesión" : "sesiones"}`;
     if (!visible.length) {
       tbody.innerHTML = '<tr><td class="empty-row" colspan="7">Todavía no hay pesadas para esta jornada.</td></tr>';
       return;
     }
     tbody.innerHTML = visible.map((item) => {
-      const company = currentCompany();
+
       const creator = appAdmin && item.createdBy !== user.uid ? (accessUsers.find((record) => record.id === item.createdBy)?.email || "Otro usuario") : (item.createdBy === user.uid ? "Tú" : "");
       const exportButton = item.status === "closed" ? `<button class="text-button" data-export-session="${escapeHtml(item.id)}" type="button">Exportar CSV ↧</button>` : (item.createdBy === user.uid ? "En curso" : "Abierta");
       const total = item.id === activeSession?.id
@@ -400,18 +403,17 @@ export function mountWorkflow({ db, user, company, workContext, isAdmin, isRootA
         : historyEntryCounts.get(item.id);
       const totalLabel = total == null ? "Cargando…" : `${number(total, 1)} lb`;
       const statusLabel = item.status === "closed" ? "Cerrada" : entryCount > 0 ? "Parcial · abierta" : "Abierta";
-      return `<tr><td class="lot-cell">N.º ${String(item.numero || 0).padStart(4, "0")}${creator ? `<small class="owner-note">${escapeHtml(creator)}</small>` : ""}</td><td>${escapeHtml(dateLabel(item.fecha))}</td><td>${escapeHtml(item.turno)}</td><td>${escapeHtml(company?.name || "Empresa")}</td><td><span class="status-pill ${item.status === "closed" ? "status-approved" : "status-pending"}">${statusLabel}</span></td><td class="weight-cell">${totalLabel}</td><td>${exportButton}</td></tr>`;
+      return `<tr><td class="lot-cell">N.º ${String(item.numero || 0).padStart(4, "0")}${creator ? `<small class="owner-note">${escapeHtml(creator)}</small>` : ""}</td><td>${escapeHtml(dateLabel(item.fecha))}</td><td>${escapeHtml(item.turno)}</td><td>${escapeHtml(companyName(item.companyId))}</td><td><span class="status-pill ${item.status === "closed" ? "status-approved" : "status-pending"}">${statusLabel}</span></td><td class="weight-cell">${totalLabel}</td><td>${exportButton}</td></tr>`;
     }).join("");
   }
 
   function renderDailyWeighingSummary() {
     const tbody = document.getElementById("dashboard-weighing-rows");
     if (!tbody) return;
-    const daily = sessions.filter((item) => item.status !== "void" && item.companyId === selectedCompanyId
-      && item.fecha === workDate && item.turno === selectedShift)
+    const daily = sessions.filter((item) => isDailySession(item))
       .sort((a, b) => Number(a.numero || 0) - Number(b.numero || 0));
     if (!daily.length) {
-      tbody.innerHTML = '<tr><td class="empty-row" colspan="5">Todavía no hay pesadas en esta jornada.</td></tr>';
+      tbody.innerHTML = '<tr><td class="empty-row" colspan="7">Todavía no hay pesadas en esta jornada.</td></tr>';
       return;
     }
     tbody.innerHTML = daily.map((item) => {
@@ -426,7 +428,7 @@ export function mountWorkflow({ db, user, company, workContext, isAdmin, isRootA
         : "—";
       const creator = item.createdBy === user.uid ? "Tú" : (accessUsers.find((record) => record.id === item.createdBy)?.name || "Usuario");
       const totalLabel = total == null ? "Cargando…" : `${number(total, 1)} lb`;
-      return `<tr><td class="lot-cell">N.º ${String(item.numero || 0).padStart(4, "0")}</td><td>${time}</td><td>${escapeHtml(creator)}</td><td><span class="status-pill ${item.status === "closed" ? "status-approved" : "status-pending"}">${status}</span></td><td class="weight-cell">${totalLabel}</td></tr>`;
+      return `<tr><td class="lot-cell">N.º ${String(item.numero || 0).padStart(4, "0")}</td><td>${time}</td><td>${escapeHtml(companyName(item.companyId))}</td><td>${escapeHtml(item.turno)}</td><td>${escapeHtml(creator)}</td><td><span class="status-pill ${item.status === "closed" ? "status-approved" : "status-pending"}">${status}</span></td><td class="weight-cell">${totalLabel}</td></tr>`;
     }).join("");
   }
 
@@ -496,7 +498,7 @@ export function mountWorkflow({ db, user, company, workContext, isAdmin, isRootA
     ).sort((a, b) => b.fecha.localeCompare(a.fecha) || b.numero - a.numero);
     consultationSession.replaceChildren(new Option("Todas las pesadas", ""));
     for (const item of matching) {
-      const label = `N.º ${String(item.numero).padStart(4, "0")} · ${dateLabel(item.fecha)} · ${item.turno}`;
+      const label = `N.º ${String(item.numero).padStart(4, "0")} · ${dateLabel(item.fecha)} · ${companyName(item.companyId)} · ${item.turno}`;
       consultationSession.add(new Option(label, item.id));
     }
     if (matching.some((item) => item.id === previous)) consultationSession.value = previous;
@@ -556,7 +558,7 @@ export function mountWorkflow({ db, user, company, workContext, isAdmin, isRootA
       if (interval === "month") return dateLabel(period, { month: "long", year: "numeric" });
       return interval === "week" ? `Semana del ${dateLabel(period)}` : dateLabel(period);
     };
-    const companyName = (id) => id === selectedCompanyId ? company.name : "Empresa";
+
     report = {
       ...consultationRange,
       person: consultationSearch.value.trim(),
@@ -594,7 +596,7 @@ export function mountWorkflow({ db, user, company, workContext, isAdmin, isRootA
     consultationStatus.textContent = "Consultando pesadas…";
     try {
       const source = collection(db, "weighingSessions");
-      const sessionQuery = appAdmin ? query(source, where("companyId", "==", selectedCompanyId))
+      const sessionQuery = appAdmin ? query(source, where("fecha", ">=", from), where("fecha", "<=", to))
         : query(source, where("createdBy", "==", user.uid), where("companyId", "==", selectedCompanyId));
       const snapshot = await getDocsFromServer(sessionQuery);
       const matching = snapshot.docs.map((item) => ({ id: item.id, ...item.data() }))
@@ -978,10 +980,10 @@ export function mountWorkflow({ db, user, company, workContext, isAdmin, isRootA
         total.net += Number(entry.netLb) || 0;
         totals.set(entry.employeeId, total);
       });
-      const companyName = company.name;
+      const exportCompany = companyName(session.companyId);
       const heading = ["N.º pesada", "Empresa", "Fecha", "Turno", "Nombres", "Apellidos", "Cédula", "N.º pesajes", "Gavetas", "Peso balanza lb", "Tara lb", "Libras netas"];
       const rows = [...totals.values()].sort((a, b) => (a.apellidos + a.nombres).localeCompare(b.apellidos + b.nombres, "es"))
-        .map((item) => [session.numero, companyName, session.fecha, session.turno, item.nombres, item.apellidos, item.cedula, item.count, item.crates, item.gross.toFixed(1), item.tare.toFixed(1), item.net.toFixed(1)]);
+        .map((item) => [session.numero, exportCompany, session.fecha, session.turno, item.nombres, item.apellidos, item.cedula, item.count, item.crates, item.gross.toFixed(1), item.tare.toFixed(1), item.net.toFixed(1)]);
       const csv = [heading, ...rows].map((row) => row.map((value) => `"${String(value ?? "").replace(/"/g, '""')}"`).join(",")).join("\r\n");
       const url = URL.createObjectURL(new Blob(["\uFEFF" + csv], { type: "text/csv;charset=utf-8" }));
       const anchor = document.createElement("a");
