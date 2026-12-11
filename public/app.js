@@ -11,7 +11,9 @@ import {
   addDoc,
   collection,
   doc,
-  getFirestore,
+  initializeFirestore,
+  persistentLocalCache,
+  persistentMultipleTabManager,
   onSnapshot,
   orderBy,
   query,
@@ -21,12 +23,14 @@ import {
   where
 } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
 import { firebaseConfig } from "./firebase-config.js";
-import { mountWorkflow } from "./workflow.js?v=nomina-inicial-20261211";
+import { mountWorkflow } from "./workflow.js?v=pesadas-local-20261211";
 import { getFunctions, httpsCallable } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-functions.js";
 
 const app = initializeApp(firebaseConfig);
 const auth = getAuth(app);
-const db = getFirestore(app, "fabimaravance");
+const db = initializeFirestore(app, {
+  localCache: persistentLocalCache({ tabManager: persistentMultipleTabManager() })
+}, "fabimaravance");
 const functions = getFunctions(app, "southamerica-west1");
 const zone = "America/Guayaquil";
 const ADMIN_EMAIL = "jefferson@jeffersonapptic.com";

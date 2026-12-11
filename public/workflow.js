@@ -5,6 +5,7 @@ import {
   doc,
   getDoc,
   getDocs,
+  getDocsFromServer,
   getFirestore,
   limit,
   onSnapshot,
@@ -37,6 +38,74 @@ export function mountWorkflow({ db, user, isAdmin, isRootAdmin, showToast, dateI
   let assignments = [];
   let sessions = [];
   let activeEntries = [];
+  let entriesOnline = false;
+  let closingSession = false;
+  let syncingEntries = false;
+  let syncFailed = false;
+  let disposed = false;
+  const outboxPrefix = `fabimar:pesadas:${user.uid}:`;
+  const outboxKey = (id) => outboxPrefix + id;
+  const pendingEntries = new Map();
+  let outboxReadable = true;
+
+  function readOutbox() {
+    try {
+      const saved = new Map();
+      for (const key of Object.keys(localStorage)) {
+        if (!key.startsWith(outboxPrefix)) continue;
+        const raw = localStorage.getItem(key);
+        if (raw) saved.set(key.slice(outboxPrefix.length), JSON.parse(raw));
+      }
+      pendingEntries.clear();
+      saved.forEach((item, id) => pendingEntries.set(id, item));
+      outboxReadable = true;
+    } catch {
+      outboxReadable = false;
+    }
+  }
+
+  function redrawEntries() {
+    renderEntryRows();
+    renderSessionControls();
+  }
+
+  async function syncPendingEntries() {
+    if (disposed || syncingEntries || !navigator.onLine) return;
+    readOutbox();
+    if (!pendingEntries.size) return;
+    syncingEntries = true;
+    syncFailed = false;
+    redrawEntries();
+    try {
+      for (const [id, item] of [...pendingEntries]) {
+        if (disposed) break;
+        const sessionRef = doc(db, "weighingSessions", item.sessionId);
+        const entryRef = doc(sessionEntriesPath(item.sessionId), id);
+        try {
+          await runTransaction(db, async (tx) => {
+            const [entry, session] = await Promise.all([tx.get(entryRef), tx.get(sessionRef)]);
+            if (entry.exists()) return;
+            if (!session.exists() || session.data().status !== "open") throw new Error("Pesada cerrada");
+            tx.set(entryRef, { ...item.data, createdAt: serverTimestamp() });
+            if (item.data.netLb > 0 && !session.data().positiveEntryId) {
+              tx.update(sessionRef, { positiveEntryId: id, updatedAt: serverTimestamp() });
+            }
+          });
+          if (activeSession?.id === item.sessionId && !activeEntries.some((entry) => entry.id === id)) {
+            activeEntries.push({ id, ...item.data, createdAt: new Date(item.savedAt) });
+          }
+          localStorage.removeItem(outboxKey(id));
+          pendingEntries.delete(id);
+        } catch (error) {
+          syncFailed = true;
+          console.warn("Pesaje pendiente de sincronizar", error.code || error.message);
+        }
+      }
+    } finally {
+      syncingEntries = false;
+      if (!disposed) redrawEntries();
+    }
+  }
   let accessUsers = [];
   let resetRequests = [];
   let activeSession = null;
@@ -230,16 +299,20 @@ export function mountWorkflow({ db, user, isAdmin, isRootAdmin, showToast, dateI
     if (activeEntriesUnsubscribe) activeEntriesUnsubscribe();
     activeEntriesUnsubscribe = null;
     activeEntries = [];
+    entriesOnline = false;
     if (!session) {
       renderEntryRows();
       return;
     }
-    activeEntriesUnsubscribe = onSnapshot(sessionEntriesPath(session.id), (snapshot) => {
+    activeEntriesUnsubscribe = onSnapshot(sessionEntriesPath(session.id), { includeMetadataChanges: true }, (snapshot) => {
+      entriesOnline = !snapshot.metadata.fromCache;
       activeEntries = snapshot.docs.map((item) => ({ id: item.id, ...item.data() }))
         .sort((a, b) => millis(a.createdAt) - millis(b.createdAt));
-      renderEntryRows();
-      renderAssignedEmployees();
+      redrawEntries();
+      if (entriesOnline) void syncPendingEntries();
     }, (error) => {
+      entriesOnline = false;
+      renderSessionControls();
       console.error("No se pudo cargar el detalle de la pesada", error);
       toast("No se pudo cargar el detalle de la pesada.", true);
     });
@@ -264,6 +337,14 @@ export function mountWorkflow({ db, user, isAdmin, isRootAdmin, showToast, dateI
     summary.hidden = !activeSession;
     createButton.hidden = Boolean(activeSession);
     closeButton.hidden = !activeSession;
+    const pending = [...pendingEntries.values()].filter((item) => item.sessionId === activeSession?.id).length;
+    const online = navigator.onLine && entriesOnline;
+    closeButton.disabled = !online || pending > 0 || !outboxReadable || closingSession;
+    document.getElementById("weighing-sync").textContent = !outboxReadable
+      ? "El navegador no pudo leer los pesajes locales."
+      : pending
+        ? `${pending} pesaje(s) guardados en este dispositivo. ${syncFailed ? "Se reintentará la sincronización." : "Pendientes de sincronizar."}`
+        : online ? "" : "Sin conexión con Firestore. Puedes pesar y sincronizar después.";
     workspace.hidden = !activeSession;
     if (activeSession) {
       document.getElementById("session-number").textContent = `N.º ${String(activeSession.numero).padStart(4, "0")}`;
@@ -301,8 +382,14 @@ export function mountWorkflow({ db, user, isAdmin, isRootAdmin, showToast, dateI
 
   function employeeTotalsInSession() {
     const totals = new Map();
-    activeEntries.forEach((entry) => totals.set(entry.employeeId, (totals.get(entry.employeeId) || 0) + Number(entry.netLb || 0)));
+    entriesForDisplay().forEach((entry) => totals.set(entry.employeeId, (totals.get(entry.employeeId) || 0) + Number(entry.netLb || 0)));
     return totals;
+  }
+
+  function entriesForDisplay() {
+    const confirmedIds = new Set(activeEntries.map((entry) => entry.id));
+    const local = [...pendingEntries].filter(([id, item]) => item.sessionId === activeSession?.id && !confirmedIds.has(id));
+    return [...activeEntries, ...local.map(([id, item]) => ({ id, ...item.data, createdAt: new Date(item.savedAt) }))];
   }
 
   function renderAssignedEmployees() {
@@ -321,23 +408,24 @@ export function mountWorkflow({ db, user, isAdmin, isRootAdmin, showToast, dateI
   }
 
   function renderEntryRows() {
+    const entries = entriesForDisplay();
     const tbody = document.getElementById("weighing-entry-rows");
     if (!tbody) return;
-    if (!activeEntries.length) {
+    if (!entries.length) {
       tbody.innerHTML = '<tr><td class="empty-row" colspan="6">Todavía no se registran pesajes en esta sesión.</td></tr>';
       document.getElementById("weighing-entry-count").textContent = "0 pesajes";
       renderAssignedEmployees();
       return;
     }
-    tbody.innerHTML = activeEntries.map((item) => `<tr><td>${escapeHtml(`${item.nombres || ""} ${item.apellidos || ""}`.trim())}</td><td>${escapeHtml(formatTimestamp(item.createdAt))}</td><td>${number(item.crateCount)}</td><td>${number(item.grossLb, 1)} lb</td><td>${number(item.tareLb, 1)} lb</td><td class="weight-cell">${number(item.netLb, 1)} lb</td></tr>`).join("");
-    document.getElementById("weighing-entry-count").textContent = `${activeEntries.length} ${activeEntries.length === 1 ? "pesaje" : "pesajes"}`;
+    tbody.innerHTML = entries.map((item) => `<tr><td>${escapeHtml(`${item.nombres || ""} ${item.apellidos || ""}`.trim())}</td><td>${escapeHtml(formatTimestamp(item.createdAt))}</td><td>${number(item.crateCount)}</td><td>${number(item.grossLb, 1)} lb</td><td>${number(item.tareLb, 1)} lb</td><td class="weight-cell">${number(item.netLb, 1)} lb</td></tr>`).join("");
+    document.getElementById("weighing-entry-count").textContent = `${entries.length} ${entries.length === 1 ? "pesaje" : "pesajes"}`;
     renderAssignedEmployees();
   }
 
   function renderSessionHistory() {
     const tbody = document.getElementById("session-history-rows");
     if (!tbody) return;
-    const visible = sessions.filter((item) => item.companyId === selectedCompanyId && item.turno === selectedShift);
+    const visible = sessions.filter((item) => item.status !== "void" && item.companyId === selectedCompanyId && item.turno === selectedShift);
     document.getElementById("session-count").textContent = `${visible.length} ${visible.length === 1 ? "sesión" : "sesiones"}`;
     if (!visible.length) {
       tbody.innerHTML = '<tr><td class="empty-row" colspan="7">No hay pesadas para esta empresa y turno.</td></tr>';
@@ -610,12 +698,23 @@ export function mountWorkflow({ db, user, isAdmin, isRootAdmin, showToast, dateI
     try {
       const counterRef = doc(db, "weighingCounters", "global");
       const sessionRef = doc(collection(db, "weighingSessions"));
+      const slots = await getDocsFromServer(query(collection(db, "availableWeighingNumbers"), where("claimable", "==", true)));
+      const available = [...slots.docs].sort((a, b) => a.data().numero - b.data().numero)[0];
       await runTransaction(db, async (transaction) => {
-        const snapshot = await transaction.get(counterRef);
-        const nextNumber = (snapshot.exists() ? Number(snapshot.data().lastNumber) || 0 : 0) + 1;
-        transaction.set(counterRef, { lastNumber: nextNumber, lastSessionId: sessionRef.id });
+        const slot = available ? await transaction.get(available.ref) : null;
+        const reuse = slot?.exists() && slot.data().claimable === true;
+        let nextNumber;
+        if (reuse) {
+          nextNumber = slot.data().numero;
+          transaction.update(slot.ref, { claimable: false, claimedBySessionId: sessionRef.id });
+        } else {
+          const snapshot = await transaction.get(counterRef);
+          nextNumber = (snapshot.exists() ? Number(snapshot.data().lastNumber) || 0 : 0) + 1;
+          transaction.set(counterRef, { lastNumber: nextNumber, lastSessionId: sessionRef.id });
+        }
         transaction.set(sessionRef, {
           numero: nextNumber,
+          ...(reuse ? { reusedFrom: slot.id } : {}),
           companyId: selectedCompanyId,
           fecha: workDate,
           turno: selectedShift,
@@ -635,22 +734,42 @@ export function mountWorkflow({ db, user, isAdmin, isRootAdmin, showToast, dateI
   }
 
   async function closeWeighingSession() {
-    if (!activeSession || !window.confirm(`¿Cerrar la pesada N.º ${activeSession.numero}? El historial quedará conservado.`)) return;
-    const button = document.getElementById("close-session");
-    button.disabled = true;
+    const session = activeSession;
+    if (!session || closingSession || !navigator.onLine || !entriesOnline) return;
+    readOutbox();
+    const canClose = () => outboxReadable && ![...pendingEntries.values()].some((item) => item.sessionId === session.id);
+    if (!canClose()) return renderSessionControls();
+    if (!window.confirm(`¿Cerrar la pesada N.º ${session.numero}? Si no tiene libras, se liberará el número.`)) return;
+    closingSession = true;
+    renderSessionControls();
     try {
-      await updateDoc(doc(db, "weighingSessions", activeSession.id), {
-        status: "closed",
-        closedBy: user.uid,
-        closedAt: serverTimestamp(),
-        updatedAt: serverTimestamp()
+      const sessionRef = doc(db, "weighingSessions", session.id);
+      const positives = await getDocsFromServer(query(sessionEntriesPath(session.id), where("netLb", ">", 0), limit(1)));
+      const discarded = await runTransaction(db, async (tx) => {
+        const current = await tx.get(sessionRef);
+        readOutbox();
+        if (!canClose() || !current.exists() || current.data().status !== "open") throw new Error("La pesada no puede cerrarse");
+        const empty = positives.empty && !current.data().positiveEntryId;
+        tx.update(sessionRef, {
+          status: empty ? "void" : "closed",
+          closedBy: user.uid,
+          closedAt: serverTimestamp(),
+          updatedAt: serverTimestamp()
+        });
+        if (empty) {
+          tx.set(doc(db, "availableWeighingNumbers", session.id), {
+            numero: session.numero, releasedBy: user.uid, claimable: true
+          });
+        }
+        return empty;
       });
-      toast("Pesada cerrada y guardada en el historial.");
+      toast(discarded ? "Pesada sin libras descartada. Número disponible." : "Pesada cerrada y guardada en el historial.");
     } catch (error) {
       console.error("No se pudo cerrar la pesada", error);
       toast("No se pudo cerrar la pesada.", true);
     } finally {
-      button.disabled = false;
+      closingSession = false;
+      renderSessionControls();
     }
   }
 
@@ -693,9 +812,9 @@ export function mountWorkflow({ db, user, isAdmin, isRootAdmin, showToast, dateI
     document.getElementById("save-weigh").disabled = !selectedEmployee || !activeSession || gross < tare || gross <= 0 || crates > 20;
   }
 
-  async function saveWeighingEntry(event) {
+  function saveWeighingEntry(event) {
     event.preventDefault();
-    if (!selectedEmployee || !activeSession) return;
+    if (!selectedEmployee || !activeSession || closingSession) return;
     const crates = Number(document.getElementById("weigh-crates").value);
     const gross = Number(document.getElementById("weigh-gross").value);
     const tare = crates * TARE_PER_CRATE;
@@ -709,7 +828,8 @@ export function mountWorkflow({ db, user, isAdmin, isRootAdmin, showToast, dateI
     const button = document.getElementById("save-weigh");
     button.disabled = true;
     try {
-      await addDoc(sessionEntriesPath(activeSession.id), {
+      const id = doc(sessionEntriesPath(activeSession.id)).id;
+      const data = {
         employeeId: selectedEmployee.id,
         nombres: selectedEmployee.nombres,
         apellidos: selectedEmployee.apellidos,
@@ -718,15 +838,19 @@ export function mountWorkflow({ db, user, isAdmin, isRootAdmin, showToast, dateI
         crateCount: crates,
         tareLb: tare,
         netLb: net,
-        createdBy: user.uid,
-        createdAt: serverTimestamp()
-      });
+        createdBy: user.uid
+      };
+      const item = { sessionId: activeSession.id, data, savedAt: Date.now() };
+      localStorage.setItem(outboxKey(id), JSON.stringify(item));
+      pendingEntries.set(id, item);
       weighDialog.close();
       selectedEmployee = null;
-      toast("Pesaje individual guardado.");
+      redrawEntries();
+      toast("Pesaje guardado en este dispositivo.");
+      void syncPendingEntries();
     } catch (error) {
       console.error("No se pudo guardar el pesaje", error);
-      errorBox.textContent = "No se pudo guardar el pesaje. Verifica que la sesión siga abierta y que la persona siga activa en tu nómina.";
+      errorBox.textContent = "El navegador no pudo guardar el pesaje en este dispositivo.";
       button.disabled = false;
     }
   }
@@ -1078,10 +1202,26 @@ export function mountWorkflow({ db, user, isAdmin, isRootAdmin, showToast, dateI
   observeAssignments();
   observeSessions();
   observeAdminCollections();
+  readOutbox();
+  const syncTimer = setInterval(() => { void syncPendingEntries(); }, 8000);
+  on(window, "online", () => {
+    redrawEntries();
+    void syncPendingEntries();
+  });
+  on(window, "offline", redrawEntries);
+  on(window, "storage", (event) => {
+    if (event.key === null || event.key.startsWith(outboxPrefix)) {
+      readOutbox();
+      redrawEntries();
+    }
+  });
+  void syncPendingEntries();
   renderEmployeeTable();
   renderSessionHistory();
 
   return () => {
+    disposed = true;
+    clearInterval(syncTimer);
     if (activeEntriesUnsubscribe) activeEntriesUnsubscribe();
     unsubscribers.forEach((unsubscribe) => unsubscribe());
     handlers.forEach(([element, eventName, callback]) => element.removeEventListener(eventName, callback));

@@ -40,9 +40,15 @@ rules_version = '2';
 // weighingCounters/global
 //   lastNumber, lastSessionId
 //
+// availableWeighingNumbers/{voidedSessionId}
+//   numero, releasedBy, claimable; claimed slots add
+//   claimedBySessionId and become permanently non-claimable.
+//
 // weighingSessions/{sessionId}
 //   numero, companyId, fecha, turno, status, createdBy, createdAt, updatedAt;
-//   closedBy and closedAt are added together when status becomes 'closed'.
+//   closedBy and closedAt are added together when status becomes 'closed' or
+//   'void'; optional positiveEntryId is immutable once set; reusedFrom marks a
+//   reused number.
 //
 // weighings/{sessionId}/entries/{entryId}
 //   employeeId, nombres, apellidos, cedula, grossLb, crateCount, tareLb,
@@ -125,6 +131,14 @@ service cloud.firestore {
 
     function sessionPath(sessionId) {
       return /databases/$(database)/documents/weighingSessions/$(sessionId);
+    }
+
+    function availableWeighingNumberPath(numberDocId) {
+      return /databases/$(database)/documents/availableWeighingNumbers/$(numberDocId);
+    }
+
+    function weighingEntryPath(sessionId, entryId) {
+      return /databases/$(database)/documents/weighings/$(sessionId)/entries/$(entryId);
     }
 
     function counterPath() {
@@ -351,6 +365,29 @@ service cloud.firestore {
           || (data.lastNumber > 0 && data.lastSessionId.size() > 0));
     }
 
+    function isValidAvailableWeighingNumber(data) {
+      return data.keys().hasAll(['numero', 'releasedBy', 'claimable'])
+        && data.keys().hasOnly(['numero', 'releasedBy', 'claimable'])
+        && data.numero is int
+        && data.numero > 0
+        && validString(data.releasedBy, 1, 128)
+        && data.claimable == true;
+    }
+
+    function isValidClaimedWeighingNumber(data) {
+      return data.keys().hasAll([
+          'numero', 'releasedBy', 'claimable', 'claimedBySessionId'
+        ])
+        && data.keys().hasOnly([
+          'numero', 'releasedBy', 'claimable', 'claimedBySessionId'
+        ])
+        && data.numero is int
+        && data.numero > 0
+        && validString(data.releasedBy, 1, 128)
+        && data.claimable == false
+        && validId(data.claimedBySessionId);
+    }
+
     function isSessionCreatedAfter(sessionId, sessionNumber) {
       return !exists(sessionPath(sessionId))
         && existsAfter(sessionPath(sessionId))
@@ -370,6 +407,58 @@ service cloud.firestore {
             && get(counterPath()).data.lastNumber + 1 == sessionNumber));
     }
 
+    function claimedNumberMatchesSession(numberDocId, sessionId, sessionNumber) {
+      let numberPath = availableWeighingNumberPath(numberDocId);
+      return validId(numberDocId)
+        && exists(numberPath)
+        && get(numberPath).data.claimable == true
+        && get(numberPath).data.numero == sessionNumber
+        && existsAfter(numberPath)
+        && getAfter(numberPath).data.numero == sessionNumber
+        && getAfter(numberPath).data.releasedBy == get(numberPath).data.releasedBy
+        && getAfter(numberPath).data.claimable == false
+        && getAfter(numberPath).data.claimedBySessionId == sessionId;
+    }
+
+    function hasVoidNumberSlotAfter(sessionId, sessionNumber) {
+      let numberPath = availableWeighingNumberPath(sessionId);
+      return !exists(numberPath)
+        && existsAfter(numberPath)
+        && getAfter(numberPath).data.numero == sessionNumber
+        && getAfter(numberPath).data.releasedBy == request.auth.uid
+        && getAfter(numberPath).data.claimable == true;
+    }
+
+    function slotCreateMatchesVoidSession(sessionId, data) {
+      let path = sessionPath(sessionId);
+      return validId(sessionId)
+        && exists(path)
+        && canManageOwned(get(path).data)
+        && get(path).data.status == 'open'
+        && get(path).data.numero == data.numero
+        && !('positiveEntryId' in get(path).data)
+        && existsAfter(path)
+        && getAfter(path).data.status == 'void'
+        && getAfter(path).data.numero == get(path).data.numero
+        && getAfter(path).data.createdBy == get(path).data.createdBy
+        && getAfter(path).data.closedBy == request.auth.uid
+        && getAfter(path).data.closedAt == request.time
+        && getAfter(path).data.updatedAt == request.time
+        && !('positiveEntryId' in getAfter(path).data)
+        && data.releasedBy == request.auth.uid;
+    }
+
+    function newPositiveEntryMatches(sessionId, entryId, ownerUid) {
+      let path = weighingEntryPath(sessionId, entryId);
+      return validId(entryId)
+        && !exists(path)
+        && existsAfter(path)
+        && getAfter(path).data.netLb is number
+        && getAfter(path).data.netLb > 0
+        && getAfter(path).data.createdBy == ownerUid
+        && getAfter(path).data.createdAt == request.time;
+    }
+
     function isValidWeighingSession(data) {
       return data.keys().hasAll([
           'numero', 'companyId', 'fecha', 'turno', 'status',
@@ -377,21 +466,24 @@ service cloud.firestore {
         ])
         && data.keys().hasOnly([
           'numero', 'companyId', 'fecha', 'turno', 'status',
-          'createdBy', 'createdAt', 'updatedAt', 'closedBy', 'closedAt'
+          'createdBy', 'createdAt', 'updatedAt', 'closedBy', 'closedAt',
+          'positiveEntryId', 'reusedFrom'
         ])
         && data.numero is int
         && data.numero > 0
         && validId(data.companyId)
         && validDate(data.fecha)
         && data.turno in ['Día', 'Noche']
-        && data.status in ['open', 'closed']
+        && data.status in ['open', 'closed', 'void']
         && data.createdBy is string
         && data.createdAt is timestamp
         && data.updatedAt is timestamp
+        && (!('positiveEntryId' in data) || validId(data.positiveEntryId))
+        && (!('reusedFrom' in data) || validId(data.reusedFrom))
         && ((data.status == 'open'
             && !('closedBy' in data)
             && !('closedAt' in data))
-          || (data.status == 'closed'
+          || (data.status in ['closed', 'void']
             && ('closedBy' in data)
             && ('closedAt' in data)
             && data.closedBy is string
@@ -443,6 +535,25 @@ service cloud.firestore {
     function isValidEntryForOpenSession(sessionId, data) {
       return sessionIsOpenAfter(sessionId)
         && getAfter(sessionPath(sessionId)).data.createdBy == data.createdBy
+        && (data.netLb == 0
+          || (('positiveEntryId' in getAfter(sessionPath(sessionId)).data)
+            && validId(getAfter(sessionPath(sessionId)).data.positiveEntryId)
+            && existsAfter(weighingEntryPath(
+              sessionId,
+              getAfter(sessionPath(sessionId)).data.positiveEntryId
+            ))
+            && getAfter(weighingEntryPath(
+              sessionId,
+              getAfter(sessionPath(sessionId)).data.positiveEntryId
+            )).data.netLb is number
+            && getAfter(weighingEntryPath(
+              sessionId,
+              getAfter(sessionPath(sessionId)).data.positiveEntryId
+            )).data.netLb > 0
+            && getAfter(weighingEntryPath(
+              sessionId,
+              getAfter(sessionPath(sessionId)).data.positiveEntryId
+            )).data.createdBy == data.createdBy))
         && employeeSnapshotMatches(data, data.createdBy);
     }
 
@@ -715,6 +826,40 @@ service cloud.firestore {
       allow delete: if false;
     }
 
+    match /availableWeighingNumbers/{numberDocId} {
+      // Direct gets remain available for a transaction to detect a claimed
+      // slot and fall back to the normal counter. Lists are only for claiming.
+      allow get: if isApproved();
+      allow list: if isApproved() && resource.data.claimable == true;
+
+      allow create: if isApproved()
+        && isValidAvailableWeighingNumber(request.resource.data)
+        && slotCreateMatchesVoidSession(numberDocId, request.resource.data);
+
+      allow update: if isApproved()
+        && isValidAvailableWeighingNumber(resource.data)
+        && isValidClaimedWeighingNumber(request.resource.data)
+        && resource.data.claimable == true
+        && request.resource.data.claimable == false
+        && request.resource.data.numero == resource.data.numero
+        && request.resource.data.releasedBy == resource.data.releasedBy
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'claimable', 'claimedBySessionId'
+        ])
+        && !exists(sessionPath(request.resource.data.claimedBySessionId))
+        && existsAfter(sessionPath(request.resource.data.claimedBySessionId))
+        && getAfter(sessionPath(request.resource.data.claimedBySessionId)).data.status == 'open'
+        && getAfter(sessionPath(request.resource.data.claimedBySessionId)).data.numero == resource.data.numero
+        && getAfter(sessionPath(request.resource.data.claimedBySessionId)).data.createdBy == request.auth.uid
+        && getAfter(sessionPath(request.resource.data.claimedBySessionId)).data.createdAt == request.time
+        && getAfter(sessionPath(request.resource.data.claimedBySessionId)).data.reusedFrom == numberDocId
+        && !('positiveEntryId' in getAfter(
+          sessionPath(request.resource.data.claimedBySessionId)
+        ).data);
+
+      allow delete: if false;
+    }
+
     match /weighingSessions/{sessionId} {
       allow read: if canReadOwned(resource.data);
 
@@ -722,16 +867,24 @@ service cloud.firestore {
         && validId(sessionId)
         && isValidWeighingSession(request.resource.data)
         && request.resource.data.status == 'open'
+        && !('positiveEntryId' in request.resource.data)
         && request.resource.data.createdBy == request.auth.uid
         && request.resource.data.createdAt == request.time
         && request.resource.data.updatedAt == request.time
         && canUseCompany(request.resource.data.companyId)
-        && counterAfterMatchesSession(
-          sessionId,
-          request.resource.data.numero
-        );
+        && ((!('reusedFrom' in request.resource.data)
+            && counterAfterMatchesSession(
+              sessionId,
+              request.resource.data.numero
+            ))
+          || (('reusedFrom' in request.resource.data)
+            && claimedNumberMatchesSession(
+              request.resource.data.reusedFrom,
+              sessionId,
+              request.resource.data.numero
+            )));
 
-      // A weighing session can only move from open to closed.
+      // A session can close normally, or void only while releasing its number.
       allow update: if canManageOwned(resource.data)
         && isValidWeighingSession(request.resource.data)
         && resource.data.status == 'open'
@@ -744,7 +897,53 @@ service cloud.firestore {
         && request.resource.data.fecha == resource.data.fecha
         && request.resource.data.turno == resource.data.turno
         && request.resource.data.createdBy == resource.data.createdBy
-        && request.resource.data.createdAt == resource.data.createdAt;
+        && request.resource.data.createdAt == resource.data.createdAt
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'status', 'closedBy', 'closedAt', 'updatedAt'
+        ]);
+
+      allow update: if canManageOwned(resource.data)
+        && isValidWeighingSession(request.resource.data)
+        && resource.data.status == 'open'
+        && request.resource.data.status == 'void'
+        && !('positiveEntryId' in resource.data)
+        && !('positiveEntryId' in request.resource.data)
+        && request.resource.data.closedBy == request.auth.uid
+        && request.resource.data.closedAt == request.time
+        && request.resource.data.updatedAt == request.time
+        && request.resource.data.numero == resource.data.numero
+        && request.resource.data.companyId == resource.data.companyId
+        && request.resource.data.fecha == resource.data.fecha
+        && request.resource.data.turno == resource.data.turno
+        && request.resource.data.createdBy == resource.data.createdBy
+        && request.resource.data.createdAt == resource.data.createdAt
+        && hasVoidNumberSlotAfter(sessionId, resource.data.numero)
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'status', 'closedBy', 'closedAt', 'updatedAt'
+        ]);
+
+      // The marker can be set once, only alongside its first positive entry.
+      allow update: if canManageOwned(resource.data)
+        && isValidWeighingSession(request.resource.data)
+        && resource.data.status == 'open'
+        && request.resource.data.status == 'open'
+        && !('positiveEntryId' in resource.data)
+        && ('positiveEntryId' in request.resource.data)
+        && request.resource.data.updatedAt == request.time
+        && request.resource.data.numero == resource.data.numero
+        && request.resource.data.companyId == resource.data.companyId
+        && request.resource.data.fecha == resource.data.fecha
+        && request.resource.data.turno == resource.data.turno
+        && request.resource.data.createdBy == resource.data.createdBy
+        && request.resource.data.createdAt == resource.data.createdAt
+        && newPositiveEntryMatches(
+          sessionId,
+          request.resource.data.positiveEntryId,
+          resource.data.createdBy
+        )
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'positiveEntryId', 'updatedAt'
+        ]);
 
       allow delete: if false;
     }
@@ -763,11 +962,7 @@ service cloud.firestore {
         && request.resource.data.createdAt == request.time
         && isValidEntryForOpenSession(sessionId, request.resource.data);
 
-      allow update: if canManageOwned(resource.data)
-        && isValidWeighingEntry(request.resource.data)
-        && request.resource.data.createdBy == resource.data.createdBy
-        && request.resource.data.createdAt == resource.data.createdAt
-        && isValidEntryForOpenSession(sessionId, request.resource.data);
+      allow update: if false;
 
       // No physical deletion: preserve the weighing history permanently.
       allow delete: if false;
