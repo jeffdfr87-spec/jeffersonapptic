@@ -27,6 +27,9 @@ export function mountWorkflow({ db, user, company, workContext, isAdmin, isRootA
   const functions = getFunctions(getApp(), "southamerica-west1");
   const handlers = [];
   const unsubscribers = [];
+  const historyEntryUnsubscribers = new Map();
+  const historyEntryTotals = new Map();
+  const historyEntryCounts = new Map();
   let activeEntriesUnsubscribe = null;
   let employees = [];
   let sessions = [];
@@ -61,6 +64,8 @@ export function mountWorkflow({ db, user, company, workContext, isAdmin, isRootA
   function redrawEntries() {
     renderEntryRows();
     renderSessionControls();
+    renderSessionHistory();
+    renderDailyWeighingSummary();
   }
 
   async function syncPendingEntries() {
@@ -187,7 +192,9 @@ export function mountWorkflow({ db, user, company, workContext, isAdmin, isRootA
         .sort((a, b) => Number(b.numero || 0) - Number(a.numero || 0));
       updateConsultationSessions();
       refreshSessionContext();
+      observeHistoryEntries();
       renderSessionHistory();
+      renderDailyWeighingSummary();
     }, (error) => {
       console.error("No se pudo cargar el historial de pesadas", error);
       toast("No se pudo cargar el historial de pesadas.", true);
@@ -242,9 +249,40 @@ export function mountWorkflow({ db, user, company, workContext, isAdmin, isRootA
     activeSession = ownOpen;
     if (changed) {
       startActiveEntryListener(activeSession);
+      observeHistoryEntries();
     }
     renderSessionControls();
     renderSessionHistory();
+  }
+
+  function observeHistoryEntries() {
+    const visibleSessions = sessions.filter((item) => item.status !== "void"
+      && item.companyId === selectedCompanyId && item.fecha === workDate && item.turno === selectedShift
+      && item.id !== activeSession?.id);
+    const visibleIds = new Set(visibleSessions.map((item) => item.id));
+    for (const [sessionId, unsubscribe] of historyEntryUnsubscribers) {
+      if (visibleIds.has(sessionId)) continue;
+      unsubscribe();
+      historyEntryUnsubscribers.delete(sessionId);
+      historyEntryTotals.delete(sessionId);
+      historyEntryCounts.delete(sessionId);
+    }
+    for (const session of visibleSessions) {
+      if (historyEntryUnsubscribers.has(session.id)) continue;
+      const unsubscribe = onSnapshot(sessionEntriesPath(session.id), (snapshot) => {
+        historyEntryTotals.set(session.id, snapshot.docs.reduce((total, item) => total + Number(item.data().netLb || 0), 0));
+        historyEntryCounts.set(session.id, snapshot.size);
+        renderSessionHistory();
+        renderDailyWeighingSummary();
+      }, (error) => {
+        console.error("No se pudo cargar el resumen de la pesada", error);
+        historyEntryTotals.set(session.id, null);
+        historyEntryCounts.set(session.id, null);
+        renderSessionHistory();
+        renderDailyWeighingSummary();
+      });
+      historyEntryUnsubscribers.set(session.id, unsubscribe);
+    }
   }
 
   function renderSessionControls() {
@@ -344,17 +382,51 @@ export function mountWorkflow({ db, user, company, workContext, isAdmin, isRootA
   function renderSessionHistory() {
     const tbody = document.getElementById("session-history-rows");
     if (!tbody) return;
-    const visible = sessions.filter((item) => item.status !== "void" && item.companyId === selectedCompanyId && item.turno === selectedShift);
+    const visible = sessions.filter((item) => item.status !== "void" && item.companyId === selectedCompanyId && item.fecha === workDate && item.turno === selectedShift);
     document.getElementById("session-count").textContent = `${visible.length} ${visible.length === 1 ? "sesión" : "sesiones"}`;
     if (!visible.length) {
-      tbody.innerHTML = '<tr><td class="empty-row" colspan="7">No hay pesadas para esta empresa y turno.</td></tr>';
+      tbody.innerHTML = '<tr><td class="empty-row" colspan="7">Todavía no hay pesadas para esta jornada.</td></tr>';
       return;
     }
     tbody.innerHTML = visible.map((item) => {
       const company = currentCompany();
       const creator = appAdmin && item.createdBy !== user.uid ? (accessUsers.find((record) => record.id === item.createdBy)?.email || "Otro usuario") : (item.createdBy === user.uid ? "Tú" : "");
       const exportButton = item.status === "closed" ? `<button class="text-button" data-export-session="${escapeHtml(item.id)}" type="button">Exportar CSV ↧</button>` : (item.createdBy === user.uid ? "En curso" : "Abierta");
-      return `<tr><td class="lot-cell">N.º ${String(item.numero || 0).padStart(4, "0")}${creator ? `<small class="owner-note">${escapeHtml(creator)}</small>` : ""}</td><td>${escapeHtml(dateLabel(item.fecha))}</td><td>${escapeHtml(item.turno)}</td><td>${escapeHtml(company?.name || "Empresa")}</td><td><span class="status-pill ${item.status === "closed" ? "status-approved" : "status-pending"}">${item.status === "closed" ? "Cerrada" : "Abierta"}</span></td><td class="weight-cell">—</td><td>${exportButton}</td></tr>`;
+      const total = item.id === activeSession?.id
+        ? entriesForDisplay().reduce((sum, entry) => sum + Number(entry.netLb || 0), 0)
+        : historyEntryTotals.get(item.id);
+      const entryCount = item.id === activeSession?.id
+        ? entriesForDisplay().length
+        : historyEntryCounts.get(item.id);
+      const totalLabel = total == null ? "Cargando…" : `${number(total, 1)} lb`;
+      const statusLabel = item.status === "closed" ? "Cerrada" : entryCount > 0 ? "Parcial · abierta" : "Abierta";
+      return `<tr><td class="lot-cell">N.º ${String(item.numero || 0).padStart(4, "0")}${creator ? `<small class="owner-note">${escapeHtml(creator)}</small>` : ""}</td><td>${escapeHtml(dateLabel(item.fecha))}</td><td>${escapeHtml(item.turno)}</td><td>${escapeHtml(company?.name || "Empresa")}</td><td><span class="status-pill ${item.status === "closed" ? "status-approved" : "status-pending"}">${statusLabel}</span></td><td class="weight-cell">${totalLabel}</td><td>${exportButton}</td></tr>`;
+    }).join("");
+  }
+
+  function renderDailyWeighingSummary() {
+    const tbody = document.getElementById("dashboard-weighing-rows");
+    if (!tbody) return;
+    const daily = sessions.filter((item) => item.status !== "void" && item.companyId === selectedCompanyId
+      && item.fecha === workDate && item.turno === selectedShift)
+      .sort((a, b) => Number(a.numero || 0) - Number(b.numero || 0));
+    if (!daily.length) {
+      tbody.innerHTML = '<tr><td class="empty-row" colspan="5">Todavía no hay pesadas en esta jornada.</td></tr>';
+      return;
+    }
+    tbody.innerHTML = daily.map((item) => {
+      const active = item.id === activeSession?.id;
+      const activeEntries = active ? entriesForDisplay() : null;
+      const total = active ? activeEntries.reduce((sum, entry) => sum + Number(entry.netLb || 0), 0) : historyEntryTotals.get(item.id);
+      const count = active ? activeEntries.length : historyEntryCounts.get(item.id);
+      const status = item.status === "closed" ? "Cerrada" : count > 0 ? "Parcial · abierta" : "Abierta";
+      const generatedAt = item.createdAt?.toDate ? item.createdAt.toDate() : item.createdAt ? new Date(item.createdAt) : null;
+      const time = generatedAt && !Number.isNaN(generatedAt.getTime())
+        ? new Intl.DateTimeFormat("es-EC", { hour: "2-digit", minute: "2-digit", timeZone: "America/Guayaquil" }).format(generatedAt)
+        : "—";
+      const creator = item.createdBy === user.uid ? "Tú" : (accessUsers.find((record) => record.id === item.createdBy)?.name || "Usuario");
+      const totalLabel = total == null ? "Cargando…" : `${number(total, 1)} lb`;
+      return `<tr><td class="lot-cell">N.º ${String(item.numero || 0).padStart(4, "0")}</td><td>${time}</td><td>${escapeHtml(creator)}</td><td><span class="status-pill ${item.status === "closed" ? "status-approved" : "status-pending"}">${status}</span></td><td class="weight-cell">${totalLabel}</td></tr>`;
     }).join("");
   }
 
@@ -1194,6 +1266,8 @@ export function mountWorkflow({ db, user, company, workContext, isAdmin, isRootA
     disposed = true;
     clearInterval(syncTimer);
     if (activeEntriesUnsubscribe) activeEntriesUnsubscribe();
+    for (const unsubscribe of historyEntryUnsubscribers.values()) unsubscribe();
+    historyEntryUnsubscribers.clear();
     unsubscribers.forEach((unsubscribe) => unsubscribe());
     handlers.forEach(([element, eventName, callback]) => element.removeEventListener(eventName, callback));
     [employeeDialog, weighDialog, resetDialog].forEach((dialog) => { if (dialog?.open) dialog.close(); });
