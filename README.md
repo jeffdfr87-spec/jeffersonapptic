@@ -5,6 +5,7 @@ Aplicación responsive para administrar personal, asignaciones por empresa, fech
 ## Acceso y permisos
 
 - El registro está limitado al dominio `@favimaravance.com` y queda pendiente de aprobación.
+- La cuenta raíz debe verificar su correo para habilitar privilegios administrativos; el personal no necesita verificación.
 - La cuenta principal `jefferson@jeffersonapptic.com` aprueba o rechaza registros, aprueba o rechaza solicitudes de recuperación, asigna administradores delegados y es la única que puede suspender o dar de baja usuarios.
 - Los administradores delegados pueden consultar información de todas las empresas, pero no gestionar usuarios. Los usuarios aprobados ven sus propios registros.
 - La primera empresa disponible es Zhonglian. Las empresas, nóminas, asignaciones, pesadas y solicitudes se guardan en Firestore.

@@ -40,7 +40,7 @@ async function consumeLimit(key, maxAttempts, windowMs) {
 
 function requireRoot(request) {
   const email = String(request.auth?.token?.email || "").toLowerCase();
-  if (!request.auth || email !== ROOT_EMAIL) {
+  if (!request.auth || email !== ROOT_EMAIL || request.auth.token.email_verified !== true) {
     throw new HttpsError("permission-denied", "Solo la cuenta principal puede realizar esta acción.");
   }
 }
