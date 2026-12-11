@@ -6,35 +6,29 @@ import {
   getDoc,
   getDocs,
   getDocsFromServer,
-  getFirestore,
   limit,
   onSnapshot,
   orderBy,
   query,
   runTransaction,
   serverTimestamp,
-  setDoc,
   updateDoc,
   where,
   writeBatch
 } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
-import { getAuth } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-auth.js";
 import { getFunctions, httpsCallable } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-functions.js";
 
 const TARE_PER_CRATE = 5;
 const DEFAULT_COMPANY_ID = "zhonglian";
-const DEFAULT_COMPANY_NAME = "Zhonglian";
 const DEFAULT_PHOTO = "/assets/fabimar-logo.webp";
 const MAX_PHOTO_DATA_URL = 650_000;
 
-export function mountWorkflow({ db, user, isAdmin, isRootAdmin, showToast, dateInZone, dateLabel, number, escapeHtml }) {
-  const auth = getAuth(getApp());
+export function mountWorkflow({ db, user, company, isAdmin, isRootAdmin, showToast, dateInZone, dateLabel, number, escapeHtml }) {
   const functions = getFunctions(getApp(), "southamerica-west1");
   const handlers = [];
   const unsubscribers = [];
   let activeEntriesUnsubscribe = null;
   let employees = [];
-  let companies = [];
   let sessions = [];
   let activeEntries = [];
   let entriesOnline = false;
@@ -111,8 +105,7 @@ export function mountWorkflow({ db, user, isAdmin, isRootAdmin, showToast, dateI
   let activeSession = null;
   let selectedEmployee = null;
   let employeeEditId = null;
-  let companyBeforeCreate = DEFAULT_COMPANY_ID;
-  let selectedCompanyId = DEFAULT_COMPANY_ID;
+  const selectedCompanyId = company.id;
   let selectedShift = "Día";
   let workDate = dateInZone();
   let employeePhoto = { dataUrl: "", loaded: false, changed: false, removed: false, hadPhoto: false, currentVersionId: "", pointerCreatedAt: null };
@@ -125,16 +118,14 @@ export function mountWorkflow({ db, user, isAdmin, isRootAdmin, showToast, dateI
     handlers.push([element, eventName, callback]);
   };
 
-  const companySelect = document.getElementById("company-select");
   const shiftSelect = document.getElementById("shift-select");
   const dateInput = document.getElementById("work-date");
   const employeeDialog = document.getElementById("employee-dialog");
   const employeeForm = document.getElementById("employee-form");
   const weighDialog = document.getElementById("weigh-dialog");
-  const companyDialog = document.getElementById("company-dialog");
   const resetDialog = document.getElementById("temporary-password-dialog");
 
-  const currentCompany = () => companies.find((item) => item.id === selectedCompanyId) || null;
+  const currentCompany = () => company;
   const fullName = (employee) => [employee?.nombres, employee?.apellidos].filter(Boolean).join(" ").trim();
   const ownedEmployees = () => employees.filter((item) => item.createdBy === user.uid && item.activo !== false);
   const sessionEntriesPath = (sessionId) => collection(db, "weighings", sessionId, "entries");
@@ -167,8 +158,7 @@ export function mountWorkflow({ db, user, isAdmin, isRootAdmin, showToast, dateI
   }
 
   function updateContextLabels() {
-    const company = currentCompany();
-    const label = company?.name || DEFAULT_COMPANY_NAME;
+    const label = company.name;
     const date = dateLabel(workDate, { day: "2-digit", month: "long", year: "numeric" });
     document.getElementById("weighing-context-label").textContent = `${label} · Turno ${selectedShift} · ${date}`;
     const plant = document.querySelector(".plant-card span:nth-child(2)");
@@ -176,63 +166,15 @@ export function mountWorkflow({ db, user, isAdmin, isRootAdmin, showToast, dateI
     refreshSessionContext();
   }
 
-  function renderCompanyOptions() {
-    const ordered = [...companies].sort((a, b) => {
-      if (a.id === DEFAULT_COMPANY_ID) return -1;
-      if (b.id === DEFAULT_COMPANY_ID) return 1;
-      return a.name.localeCompare(b.name, "es");
-    });
-    companySelect.innerHTML = ordered.map((item) => `<option value="${escapeHtml(item.id)}">${escapeHtml(item.name)}</option>`).join("") + '<option value="__create__">＋ Crear nueva empresa…</option>';
-    if (!ordered.some((item) => item.id === selectedCompanyId)) selectedCompanyId = DEFAULT_COMPANY_ID;
-    companySelect.value = selectedCompanyId;
-    updateContextLabels();
-  }
-
-  async function ensureDefaultCompany() {
-    const reference = doc(db, "companies", DEFAULT_COMPANY_ID);
-    await runTransaction(db, async (transaction) => {
-      const snapshot = await transaction.get(reference);
-      if (!snapshot.exists()) {
-        transaction.set(reference, {
-          name: DEFAULT_COMPANY_NAME,
-          createdBy: user.uid,
-          createdAt: serverTimestamp(),
-          updatedAt: serverTimestamp()
-        });
-      }
-    });
-  }
-
-  function observeCompanies() {
-    const reference = collection(db, "companies");
-    const companyQuery = appAdmin ? reference : query(reference, where("createdBy", "==", user.uid));
-    unsubscribers.push(onSnapshot(companyQuery, (snapshot) => {
-      const map = new Map(companies.map((item) => [item.id, item]));
-      snapshot.docs.forEach((item) => map.set(item.id, { id: item.id, ...item.data() }));
-      companies = [...map.values()];
-      renderCompanyOptions();
-      renderSessionHistory();
-    }, (error) => {
-      console.error("No se pudieron cargar las empresas", error);
-      toast("No se pudieron cargar las empresas.", true);
-    }));
-    if (!appAdmin) {
-      unsubscribers.push(onSnapshot(doc(db, "companies", DEFAULT_COMPANY_ID), (snapshot) => {
-        if (snapshot.exists()) {
-          const map = new Map(companies.map((item) => [item.id, item]));
-          map.set(snapshot.id, { id: snapshot.id, ...snapshot.data() });
-          companies = [...map.values()];
-          renderCompanyOptions();
-        }
-      }));
-    }
-  }
-
   function observeEmployees() {
     const reference = collection(db, "employees");
-    const employeeQuery = appAdmin ? reference : query(reference, where("createdBy", "==", user.uid));
+    const constraints = [];
+    if (!appAdmin) constraints.push(where("createdBy", "==", user.uid));
+    if (selectedCompanyId !== DEFAULT_COMPANY_ID) constraints.push(where("companyId", "==", selectedCompanyId));
+    const employeeQuery = constraints.length ? query(reference, ...constraints) : reference;
     unsubscribers.push(onSnapshot(employeeQuery, (snapshot) => {
       employees = snapshot.docs.map((item) => ({ id: item.id, ...item.data() }))
+        .filter((item) => (item.companyId ?? DEFAULT_COMPANY_ID) === selectedCompanyId)
         .sort((a, b) => fullName(a).localeCompare(fullName(b), "es"));
       document.getElementById("nomina-count").textContent = employees.filter((item) => item.activo !== false).length;
       renderEmployeeTable();
@@ -245,7 +187,8 @@ export function mountWorkflow({ db, user, isAdmin, isRootAdmin, showToast, dateI
 
   function observeSessions() {
     const reference = collection(db, "weighingSessions");
-    const sessionQuery = appAdmin ? query(reference, orderBy("numero", "desc"), limit(500)) : query(reference, where("createdBy", "==", user.uid));
+    const sessionQuery = appAdmin ? query(reference, where("companyId", "==", selectedCompanyId))
+      : query(reference, where("createdBy", "==", user.uid), where("companyId", "==", selectedCompanyId));
     unsubscribers.push(onSnapshot(sessionQuery, (snapshot) => {
       sessions = snapshot.docs.map((item) => ({ id: item.id, ...item.data() }))
         .sort((a, b) => Number(b.numero || 0) - Number(a.numero || 0));
@@ -415,7 +358,7 @@ export function mountWorkflow({ db, user, isAdmin, isRootAdmin, showToast, dateI
       return;
     }
     tbody.innerHTML = visible.map((item) => {
-      const company = companies.find((candidate) => candidate.id === item.companyId);
+      const company = currentCompany();
       const creator = appAdmin && item.createdBy !== user.uid ? (accessUsers.find((record) => record.id === item.createdBy)?.email || "Otro usuario") : (item.createdBy === user.uid ? "Tú" : "");
       const exportButton = item.status === "closed" ? `<button class="text-button" data-export-session="${escapeHtml(item.id)}" type="button">Exportar CSV ↧</button>` : (item.createdBy === user.uid ? "En curso" : "Abierta");
       return `<tr><td class="lot-cell">N.º ${String(item.numero || 0).padStart(4, "0")}${creator ? `<small class="owner-note">${escapeHtml(creator)}</small>` : ""}</td><td>${escapeHtml(dateLabel(item.fecha))}</td><td>${escapeHtml(item.turno)}</td><td>${escapeHtml(company?.name || "Empresa")}</td><td><span class="status-pill ${item.status === "closed" ? "status-approved" : "status-pending"}">${item.status === "closed" ? "Cerrada" : "Abierta"}</span></td><td class="weight-cell">—</td><td>${exportButton}</td></tr>`;
@@ -548,7 +491,7 @@ export function mountWorkflow({ db, user, isAdmin, isRootAdmin, showToast, dateI
       if (interval === "month") return dateLabel(period, { month: "long", year: "numeric" });
       return interval === "week" ? `Semana del ${dateLabel(period)}` : dateLabel(period);
     };
-    const companyName = (id) => companies.find((item) => item.id === id)?.name || "Empresa";
+    const companyName = (id) => id === selectedCompanyId ? company.name : "Empresa";
     report = {
       ...consultationRange,
       person: consultationSearch.value.trim(),
@@ -586,8 +529,8 @@ export function mountWorkflow({ db, user, isAdmin, isRootAdmin, showToast, dateI
     consultationStatus.textContent = "Consultando pesadas…";
     try {
       const source = collection(db, "weighingSessions");
-      const sessionQuery = appAdmin ? query(source, where("fecha", ">=", from), where("fecha", "<=", to))
-        : query(source, where("createdBy", "==", user.uid));
+      const sessionQuery = appAdmin ? query(source, where("companyId", "==", selectedCompanyId))
+        : query(source, where("createdBy", "==", user.uid), where("companyId", "==", selectedCompanyId));
       const snapshot = await getDocsFromServer(sessionQuery);
       const matching = snapshot.docs.map((item) => ({ id: item.id, ...item.data() }))
         .filter((item) => item.status !== "void" && item.fecha >= from && item.fecha <= to)
@@ -619,10 +562,6 @@ export function mountWorkflow({ db, user, isAdmin, isRootAdmin, showToast, dateI
     } finally {
       if (!disposed) button.disabled = false;
     }
-  }
-
-  function readFormText(id) {
-    return document.getElementById(id).value.trim();
   }
 
   function showEmployeeDialog(employee = null) {
@@ -741,7 +680,7 @@ export function mountWorkflow({ db, user, isAdmin, isRootAdmin, showToast, dateI
       if (employeeEditId) {
         batch.update(employeeRef, payload);
       } else {
-        batch.set(employeeRef, { ...payload, createdBy: user.uid, createdAt: serverTimestamp() });
+        batch.set(employeeRef, { ...payload, companyId: selectedCompanyId, createdBy: user.uid, createdAt: serverTimestamp() });
       }
       const photoRef = doc(db, "employeePhotos", employeeRef.id);
       if (employeePhoto.changed && employeePhoto.dataUrl) {
@@ -974,7 +913,7 @@ export function mountWorkflow({ db, user, isAdmin, isRootAdmin, showToast, dateI
         total.net += Number(entry.netLb) || 0;
         totals.set(entry.employeeId, total);
       });
-      const companyName = companies.find((item) => item.id === session.companyId)?.name || "Empresa";
+      const companyName = company.name;
       const heading = ["N.º pesada", "Empresa", "Fecha", "Turno", "Nombres", "Apellidos", "Cédula", "N.º pesajes", "Gavetas", "Peso balanza lb", "Tara lb", "Libras netas"];
       const rows = [...totals.values()].sort((a, b) => (a.apellidos + a.nombres).localeCompare(b.apellidos + b.nombres, "es"))
         .map((item) => [session.numero, companyName, session.fecha, session.turno, item.nombres, item.apellidos, item.cedula, item.count, item.crates, item.gross.toFixed(1), item.tare.toFixed(1), item.net.toFixed(1)]);
@@ -1131,48 +1070,6 @@ export function mountWorkflow({ db, user, isAdmin, isRootAdmin, showToast, dateI
     }
   }
 
-  async function createCompany(event) {
-    event.preventDefault();
-    const name = readFormText("company-name");
-    const errorBox = document.getElementById("company-error");
-    errorBox.textContent = "";
-    if (!name || name.length > 100) {
-      errorBox.textContent = "Ingresa un nombre de empresa válido.";
-      return;
-    }
-    const button = document.getElementById("save-company");
-    button.disabled = true;
-    try {
-      const ref = await addDoc(collection(db, "companies"), { name, createdBy: user.uid, createdAt: serverTimestamp(), updatedAt: serverTimestamp() });
-      selectedCompanyId = ref.id;
-      companyDialog.close();
-      renderCompanyOptions();
-      toast("Empresa agregada a tu lista.");
-    } catch (error) {
-      console.error("No se pudo crear la empresa", error);
-      errorBox.textContent = "No se pudo crear la empresa. Comprueba el acceso e inténtalo otra vez.";
-    } finally {
-      button.disabled = false;
-    }
-  }
-
-  function onCompanyChange() {
-    const value = companySelect.value;
-    if (value === "__create__") {
-      companySelect.value = companyBeforeCreate;
-      document.getElementById("company-error").textContent = "";
-      document.getElementById("company-name").value = "";
-      companyDialog.showModal();
-      document.getElementById("company-name").focus();
-      return;
-    }
-    companyBeforeCreate = value;
-    selectedCompanyId = value;
-    updateContextLabels();
-    renderAssignedEmployees();
-    renderSessionHistory();
-  }
-
   function onShiftChange() {
     selectedShift = shiftSelect.value;
     updateContextLabels();
@@ -1184,7 +1081,6 @@ export function mountWorkflow({ db, user, isAdmin, isRootAdmin, showToast, dateI
     updateContextLabels();
   }
 
-  on(companySelect, "change", onCompanyChange);
   on(shiftSelect, "change", onShiftChange);
   on(dateInput, "change", onDateChange);
   on(document.getElementById("employee-search"), "input", renderEmployeeTable);
@@ -1231,10 +1127,6 @@ export function mountWorkflow({ db, user, isAdmin, isRootAdmin, showToast, dateI
       } catch (error) { console.error("No se pudo actualizar el perfil", error); toast("No se pudo cambiar el estado de la persona.", true); }
     }
   });
-  on(document.getElementById("close-company-dialog"), "click", () => companyDialog.close());
-  on(document.getElementById("cancel-company-dialog"), "click", () => companyDialog.close());
-  on(document.getElementById("company-form"), "submit", createCompany);
-  on(companyDialog, "click", (event) => { if (event.target === companyDialog) companyDialog.close(); });
   on(document.getElementById("create-session"), "click", createWeighingSession);
   on(document.getElementById("close-session"), "click", closeWeighingSession);
   on(document.getElementById("weigh-employee-search"), "input", renderAssignedEmployees);
@@ -1294,13 +1186,10 @@ export function mountWorkflow({ db, user, isAdmin, isRootAdmin, showToast, dateI
   on(resetDialog, "click", (event) => { if (event.target === resetDialog) { resetDialog.close(); pendingPasswordIssue = null; } });
 
   setContextDate();
+  document.getElementById("current-company-name").textContent = company.name;
+  updateContextLabels();
   shiftSelect.value = selectedShift;
   document.getElementById("admin-nav").hidden = !rootAdmin;
-  ensureDefaultCompany().catch((error) => {
-    console.error("No se pudo preparar la empresa Zhonglian", error);
-    toast("No se pudo cargar Zhonglian. Comprueba los permisos de Firestore.", true);
-  });
-  observeCompanies();
   observeEmployees();
   observeSessions();
   observeAdminCollections();
@@ -1327,7 +1216,7 @@ export function mountWorkflow({ db, user, isAdmin, isRootAdmin, showToast, dateI
     if (activeEntriesUnsubscribe) activeEntriesUnsubscribe();
     unsubscribers.forEach((unsubscribe) => unsubscribe());
     handlers.forEach(([element, eventName, callback]) => element.removeEventListener(eventName, callback));
-    [employeeDialog, weighDialog, companyDialog, resetDialog].forEach((dialog) => { if (dialog?.open) dialog.close(); });
+    [employeeDialog, weighDialog, resetDialog].forEach((dialog) => { if (dialog?.open) dialog.close(); });
   };
 }
 

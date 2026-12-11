@@ -17,13 +17,14 @@ import {
   onSnapshot,
   orderBy,
   query,
+  runTransaction,
   serverTimestamp,
   setDoc,
   updateDoc,
   where
 } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
 import { firebaseConfig } from "./firebase-config.js";
-import { mountWorkflow } from "./workflow.js?v=filtro-pesada-20261211";
+import { mountWorkflow } from "./workflow.js?v=empresa-activa-20261211";
 import { getFunctions, httpsCallable } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-functions.js";
 
 const app = initializeApp(firebaseConfig);
@@ -37,6 +38,16 @@ const ADMIN_EMAIL = "jefferson@jeffersonapptic.com";
 const EMPLOYEE_DOMAIN = "@favimaravance.com";
 const authView = document.getElementById("auth-view");
 const appView = document.getElementById("app-view");
+const companyView = document.getElementById("company-view");
+const companyEntryForm = document.getElementById("company-entry-form");
+const companyEntrySelect = document.getElementById("entry-company");
+const companyEntryName = document.getElementById("entry-company-name");
+const companyEntryButton = document.getElementById("enter-company");
+const companyEntryError = document.getElementById("entry-company-error");
+const defaultCompany = { id: "zhonglian", name: "Zhonglian" };
+let activeCompany = null;
+let companyChoices = [];
+let stopCompanyChoices = null;
 const accessView = document.getElementById("access-view");
 const passwordChangeView = document.getElementById("password-change-view");
 const loginForm = document.getElementById("login-form");
@@ -104,6 +115,10 @@ function isRootAdmin(user = currentUser) {
 function stopBusinessViews() {
   if (workflowStop) workflowStop();
   if (recordUnsubscribe) recordUnsubscribe();
+  if (stopCompanyChoices) stopCompanyChoices();
+  stopCompanyChoices = null;
+  activeCompany = null;
+  if (recordDialog.open) recordDialog.close();
   workflowStop = null;
   activeBusinessAdminMode = null;
   recordUnsubscribe = null;
@@ -118,6 +133,7 @@ function showOnly(view) {
   authView.hidden = view !== "auth";
   accessView.hidden = view !== "access";
   passwordChangeView.hidden = view !== "password";
+  companyView.hidden = view !== "company";
   appView.hidden = view !== "app";
 }
 
@@ -138,26 +154,73 @@ function showAccess(status, missing = false) {
   message.textContent = content[1];
 }
 
-function startBusinessViews(user, admin) {
-  if (workflowStop && currentUser?.uid === user.uid && activeBusinessAdminMode === admin) return;
+function showCompanyPicker(user, admin) {
+  showOnly("company");
+  companyEntryName.value = "";
+  companyEntryError.textContent = "";
+  companyEntrySelect.replaceChildren(new Option("Selecciona una empresa", ""));
+  companyChoices = [];
+  updateCompanyEntry();
+  const ref = collection(db, "companies");
+  stopCompanyChoices = onSnapshot(ref, (snapshot) => {
+    const previous = companyEntrySelect.value;
+    const others = snapshot.docs.filter((item) => item.id !== defaultCompany.id)
+      .map((item) => ({ id: item.id, name: item.data().name }))
+      .sort((a, b) => a.name.localeCompare(b.name, "es"));
+    companyChoices = [defaultCompany, ...others];
+    companyEntrySelect.replaceChildren(new Option("Selecciona una empresa", ""));
+    companyChoices.forEach(({ id, name }) => companyEntrySelect.add(new Option(name, id)));
+    if (admin) companyEntrySelect.add(new Option("Crear nueva empresa…", "__create__"));
+    if ([...companyEntrySelect.options].some((item) => item.value === previous)) companyEntrySelect.value = previous;
+    updateCompanyEntry();
+  }, () => { companyEntryError.textContent = "No se pudieron cargar las empresas. Recarga la página para reintentar."; });
+  const defaultRef = doc(db, "companies", defaultCompany.id);
+  if (admin && navigator.onLine) void runTransaction(db, async (tx) => {
+    if (!(await tx.get(defaultRef)).exists()) tx.set(defaultRef, {
+      name: defaultCompany.name, createdBy: user.uid, createdAt: serverTimestamp(), updatedAt: serverTimestamp()
+    });
+  }).catch((error) => console.warn("No se pudo confirmar la empresa predeterminada", error.code));
+}
+
+function updateCompanyEntry() {
+  const creating = companyEntrySelect.value === "__create__";
+  companyEntryName.hidden = !creating;
+  companyEntryName.labels[0].hidden = !creating;
+  companyEntryName.required = creating;
+  companyEntryButton.textContent = creating ? "Crear y entrar" : "Entrar";
+  companyEntryButton.disabled = !companyEntrySelect.value;
+}
+
+function startBusinessViews(user, admin, company = null) {
+  if (!company && (workflowStop || stopCompanyChoices) && activeBusinessAdminMode === admin) return;
   stopBusinessViews();
   activeBusinessAdminMode = admin;
+  if (!company) {
+    showCompanyPicker(user, admin);
+    return;
+  }
+  activeCompany = company;
   showOnly("app");
   const email = user.email || "Usuario";
   document.getElementById("user-name").textContent = user.displayName || email;
   document.getElementById("user-avatar").textContent = (user.displayName || email).slice(0, 1).toUpperCase();
   document.getElementById("admin-nav").hidden = !isRootAdmin(user);
   document.querySelector(".user-meta small").textContent = admin ? "Administrador" : "Usuario aprobado";
-  startRecordRealtime(user, admin);
-  workflowStop = mountWorkflow({ db, user, isAdmin: admin, isRootAdmin: isRootAdmin(user), adminEmail: ADMIN_EMAIL, showToast, dateInZone, dateLabel, number, escapeHtml });
+  startRecordRealtime(user, admin, company.id);
+  workflowStop = mountWorkflow({ db, user, company, isAdmin: admin, isRootAdmin: isRootAdmin(user), showToast, dateInZone, dateLabel, number, escapeHtml });
+  setView("dashboard");
 }
 
-function startRecordRealtime(user, admin) {
+function startRecordRealtime(user, admin, companyId) {
   const base = collection(db, "registros");
-  const recordsQuery = admin ? base : query(base, where("createdBy", "==", user.uid));
+  const constraints = [];
+  if (!admin) constraints.push(where("createdBy", "==", user.uid));
+  if (companyId !== defaultCompany.id) constraints.push(where("companyId", "==", companyId));
+  const recordsQuery = constraints.length ? query(base, ...constraints) : base;
   document.getElementById("sync-status").innerHTML = "<i></i> Conectando";
   recordUnsubscribe = onSnapshot(recordsQuery, (snapshot) => {
     records = snapshot.docs.map((item) => ({ id: item.id, ...item.data() }))
+      .filter((item) => (item.companyId ?? defaultCompany.id) === companyId)
       .sort((a, b) => timestampMillis(b.createdAt) - timestampMillis(a.createdAt));
     document.getElementById("sync-status").classList.remove("offline");
     document.getElementById("sync-status").innerHTML = "<i></i> En vivo";
@@ -169,6 +232,46 @@ function startRecordRealtime(user, admin) {
     showToast("No se pudo cargar la bitácora. Comprueba el acceso de esta cuenta.", true);
   });
 }
+
+companyEntrySelect.addEventListener("change", updateCompanyEntry);
+companyEntryForm.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const user = currentUser;
+  const admin = activeBusinessAdminMode;
+  if (!user || !stopCompanyChoices || companyView.hidden || companyEntryButton.disabled) return;
+  const selected = companyEntrySelect.value;
+  const name = companyEntryName.value.trim();
+  companyEntryError.textContent = "";
+  companyEntrySelect.disabled = companyEntryButton.disabled = true;
+  try {
+    let company = companyChoices.find((item) => item.id === selected);
+    if (selected === "__create__") {
+      if (!admin) return;
+      if (!navigator.onLine) {
+        companyEntryError.textContent = "Conéctate a internet para crear la empresa.";
+        return;
+      }
+      if (!name) {
+        companyEntryError.textContent = "Escribe el nombre de la empresa.";
+        return;
+      }
+      const ref = await addDoc(collection(db, "companies"), {
+        name, createdBy: user.uid, createdAt: serverTimestamp(), updatedAt: serverTimestamp()
+      });
+      company = { id: ref.id, name };
+    }
+    if (company && currentUser?.uid === user.uid && stopCompanyChoices && !companyView.hidden && activeBusinessAdminMode === admin) {
+      startBusinessViews(user, admin, company);
+    }
+  } catch (error) {
+    console.error("No se pudo crear la empresa", error);
+    companyEntryError.textContent = "No se pudo crear la empresa. Revisa la conexión e inténtalo otra vez.";
+  } finally {
+    companyEntrySelect.disabled = false;
+    updateCompanyEntry();
+  }
+});
+document.getElementById("company-sign-out").addEventListener("click", () => signOut(auth));
 
 function timestampMillis(value) {
   if (value?.toMillis) return value.toMillis();
@@ -246,6 +349,14 @@ accountSignOut.addEventListener("click", async () => {
     accountButton.focus();
     showToast("No se pudo cerrar sesión. Inténtalo otra vez.", true);
   }
+});
+document.getElementById("change-company").addEventListener("click", () => {
+  setAccountMenu(false);
+  if (!currentUser || !activeCompany) return;
+  const user = currentUser;
+  const admin = activeBusinessAdminMode;
+  stopBusinessViews();
+  startBusinessViews(user, admin);
 });
 document.getElementById("access-sign-out").addEventListener("click", () => signOut(auth));
 document.getElementById("password-change-sign-out").addEventListener("click", () => signOut(auth));
@@ -553,6 +664,7 @@ recordDialog.addEventListener("click", (event) => { if (event.target === recordD
 
 recordForm.addEventListener("submit", async (event) => {
   event.preventDefault();
+  if (!activeCompany || !currentUser) return;
   recordError.textContent = "";
   const values = new FormData(recordForm);
   const receivedKg = Number(values.get("receivedKg"));
@@ -572,7 +684,7 @@ recordForm.addEventListener("submit", async (event) => {
       await updateDoc(doc(db, "registros", editId), { ...payload, updatedAt: serverTimestamp() });
       showToast("Registro actualizado.");
     } else {
-      await addDoc(collection(db, "registros"), { ...payload, createdBy: currentUser.uid, createdAt: serverTimestamp(), updatedAt: serverTimestamp() });
+      await addDoc(collection(db, "registros"), { ...payload, companyId: activeCompany.id, createdBy: currentUser.uid, createdAt: serverTimestamp(), updatedAt: serverTimestamp() });
       showToast("Registro guardado.");
     }
     recordDialog.close();

@@ -208,6 +208,10 @@ tbody tr:hover { background: #fffdf9; }
 .consultation-status { padding: 0 24px 12px; }
 #consultation-rows details summary { cursor: pointer; }
 #consultation-rows details ul { padding-inline-start: 16px; }
+#company-entry-form select { width: 100%; padding: 14px; border: 1px solid var(--line); border-radius: 8px; background: white; color: inherit; font: inherit; }
+#current-company-name { display: block; padding: 10px 0; overflow-wrap: anywhere; }
+.account-menu .button { display: block; width: 100%; }
+.account-menu .button + .button { margin-top: 6px; }
 .empty-row { padding: 29px 10px !important; color: #8995a2 !important; text-align: center; font-size: 11px !important; }
 .page-footer { display: flex; justify-content: space-between; gap: 10px; margin-top: 20px; color: #9ea8b3; font: 8px var(--mono); letter-spacing: .45px; }
 .full-records-panel { min-height: 430px; padding-bottom: 12px; }

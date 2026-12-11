@@ -12,6 +12,7 @@ rules_version = '2';
 //
 // registros/{recordId} (legacy production tracking)
 //   lot, date, shift, operator, receivedKg, processedKg, note,
+//   companyId (optional in legacy records; missing means zhonglian),
 //   createdBy, createdAt, updatedAt (required)
 //
 // nomina/{employeeId} (legacy employee-list compatibility)
@@ -24,7 +25,8 @@ rules_version = '2';
 //
 // employees/{employeeId}
 //   nombres, apellidos, cedula, telefono, direccion, nacionalidad, edad,
-//   sexo, activo, createdBy, createdAt, updatedAt (required)
+//   sexo, activo, retirado, companyId (optional in legacy records; missing
+//   means zhonglian), createdBy, createdAt, updatedAt (required)
 //
 // employeePhotos/{employeeId}
 //   currentVersionId, archived, createdBy, createdAt, updatedBy, updatedAt
@@ -113,6 +115,15 @@ service cloud.firestore {
         && value.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$');
     }
 
+    function effectiveCompanyId(data) {
+      return ('companyId' in data) ? data.companyId : 'zhonglian';
+    }
+
+    function sameEffectiveCompany(oldData, newData) {
+      return effectiveCompanyId(oldData) == effectiveCompanyId(newData)
+        && (!('companyId' in oldData) || ('companyId' in newData));
+    }
+
     function companyPath(companyId) {
       return /databases/$(database)/documents/companies/$(companyId);
     }
@@ -157,10 +168,7 @@ service cloud.firestore {
 
     function canUseCompany(companyId) {
       return exists(companyPath(companyId))
-        && (isRootAdmin()
-          || (isApproved()
-            && (companyId == 'zhonglian'
-              || get(companyPath(companyId)).data.createdBy == request.auth.uid)));
+        && isApproved();
     }
 
     function canUseEmployee(employeeId) {
@@ -219,8 +227,9 @@ service cloud.firestore {
         ])
         && data.keys().hasOnly([
           'lot', 'date', 'shift', 'operator', 'receivedKg', 'processedKg',
-          'note', 'createdBy', 'createdAt', 'updatedAt'
+          'note', 'companyId', 'createdBy', 'createdAt', 'updatedAt'
         ])
+        && (!('companyId' in data) || validId(data.companyId))
         && validString(data.lot, 1, 30)
         && validDate(data.date)
         && data.shift in ['Mañana', 'Tarde', 'Noche']
@@ -274,9 +283,10 @@ service cloud.firestore {
         ])
         && data.keys().hasOnly([
           'nombres', 'apellidos', 'cedula', 'telefono', 'direccion',
-          'nacionalidad', 'edad', 'sexo', 'activo', 'retirado', 'createdBy',
-          'createdAt', 'updatedAt'
+          'nacionalidad', 'edad', 'sexo', 'activo', 'retirado', 'companyId',
+          'createdBy', 'createdAt', 'updatedAt'
         ])
+        && (!('companyId' in data) || validId(data.companyId))
         && validString(data.nombres, 1, 100)
         && validString(data.apellidos, 1, 100)
         && data.cedula is string
@@ -407,6 +417,16 @@ service cloud.firestore {
             && get(counterPath()).data.lastNumber + 1 == sessionNumber));
     }
 
+    function counterUnchangedAfter() {
+      return ((!exists(counterPath()) && !existsAfter(counterPath()))
+        || (exists(counterPath())
+          && existsAfter(counterPath())
+          && get(counterPath()).data.lastNumber
+            == getAfter(counterPath()).data.lastNumber
+          && get(counterPath()).data.lastSessionId
+            == getAfter(counterPath()).data.lastSessionId));
+    }
+
     function claimedNumberMatchesSession(numberDocId, sessionId, sessionNumber) {
       let numberPath = availableWeighingNumberPath(numberDocId);
       return validId(numberDocId)
@@ -523,10 +543,12 @@ service cloud.firestore {
         && getAfter(sessionPath(sessionId)).data.status == 'open';
     }
 
-    function employeeSnapshotMatches(data, ownerUid) {
+    function employeeSnapshotMatches(data, ownerUid, sessionCompanyId) {
       return existsAfter(employeePath(data.employeeId))
         && getAfter(employeePath(data.employeeId)).data.activo == true
         && getAfter(employeePath(data.employeeId)).data.createdBy == ownerUid
+        && effectiveCompanyId(getAfter(employeePath(data.employeeId)).data)
+          == sessionCompanyId
         && getAfter(employeePath(data.employeeId)).data.nombres == data.nombres
         && getAfter(employeePath(data.employeeId)).data.apellidos == data.apellidos
         && getAfter(employeePath(data.employeeId)).data.cedula == data.cedula;
@@ -554,7 +576,11 @@ service cloud.firestore {
               sessionId,
               getAfter(sessionPath(sessionId)).data.positiveEntryId
             )).data.createdBy == data.createdBy))
-        && employeeSnapshotMatches(data, data.createdBy);
+        && employeeSnapshotMatches(
+          data,
+          data.createdBy,
+          getAfter(sessionPath(sessionId)).data.companyId
+        );
     }
 
     match /userAccess/{uid} {
@@ -617,12 +643,15 @@ service cloud.firestore {
 
       allow create: if isApproved()
         && isValidRecord()
+        && ('companyId' in request.resource.data)
+        && canUseCompany(request.resource.data.companyId)
         && request.resource.data.createdBy == request.auth.uid
         && request.resource.data.createdAt == request.time
         && request.resource.data.updatedAt == request.time;
 
       allow update: if canManageOwned(resource.data)
         && isValidRecord()
+        && sameEffectiveCompany(resource.data, request.resource.data)
         && request.resource.data.createdBy == resource.data.createdBy
         && request.resource.data.createdAt == resource.data.createdAt
         && request.resource.data.updatedAt == request.time;
@@ -649,12 +678,9 @@ service cloud.firestore {
     }
 
     match /companies/{companyId} {
-      allow read: if isAdmin()
-        || (isApproved()
-          && (companyId == 'zhonglian'
-            || resource.data.createdBy == request.auth.uid));
+      allow read: if isApproved();
 
-      allow create: if isApproved()
+      allow create: if isAdmin()
         && isValidCompany(request.resource.data)
         && (companyId != 'zhonglian'
           || request.resource.data.name == 'Zhonglian')
@@ -663,7 +689,8 @@ service cloud.firestore {
         && request.resource.data.updatedAt == request.time;
 
       allow update: if companyId != 'zhonglian'
-        && canManageOwned(resource.data)
+        && isAdmin()
+        && (isRootAdmin() || resource.data.createdBy == request.auth.uid)
         && isValidCompany(request.resource.data)
         && request.resource.data.createdBy == resource.data.createdBy
         && request.resource.data.createdAt == resource.data.createdAt
@@ -677,12 +704,15 @@ service cloud.firestore {
 
       allow create: if isApproved()
         && isValidEmployee(request.resource.data)
+        && ('companyId' in request.resource.data)
+        && canUseCompany(request.resource.data.companyId)
         && request.resource.data.createdBy == request.auth.uid
         && request.resource.data.createdAt == request.time
         && request.resource.data.updatedAt == request.time;
 
       allow update: if canManageOwned(resource.data)
         && isValidEmployee(request.resource.data)
+        && sameEffectiveCompany(resource.data, request.resource.data)
         && request.resource.data.createdBy == resource.data.createdBy
         && request.resource.data.createdAt == resource.data.createdAt
         && request.resource.data.updatedAt == request.time;
@@ -878,6 +908,7 @@ service cloud.firestore {
               request.resource.data.numero
             ))
           || (('reusedFrom' in request.resource.data)
+            && counterUnchangedAfter()
             && claimedNumberMatchesSession(
               request.resource.data.reusedFrom,
               sessionId,
@@ -902,6 +933,9 @@ service cloud.firestore {
           'status', 'closedBy', 'closedAt', 'updatedAt'
         ]);
 
+      // Legacy sessions may have positive entries without this marker. Rules
+      // cannot scan the entries subcollection, so the client must check it
+      // before voiding a legacy session and close any session with positives.
       allow update: if canManageOwned(resource.data)
         && isValidWeighingSession(request.resource.data)
         && resource.data.status == 'open'
