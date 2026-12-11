@@ -24,7 +24,7 @@ import {
   where
 } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
 import { firebaseConfig } from "./firebase-config.js";
-import { mountWorkflow } from "./workflow.js?v=empresa-activa-20261211";
+import { mountWorkflow } from "./workflow.js?v=empresa-turno-20261211";
 import { getFunctions, httpsCallable } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-functions.js";
 
 const app = initializeApp(firebaseConfig);
@@ -42,6 +42,7 @@ const companyView = document.getElementById("company-view");
 const companyEntryForm = document.getElementById("company-entry-form");
 const companyEntrySelect = document.getElementById("entry-company");
 const companyEntryName = document.getElementById("entry-company-name");
+const entryShift = document.getElementById("entry-shift");
 const companyEntryButton = document.getElementById("enter-company");
 const companyEntryError = document.getElementById("entry-company-error");
 const defaultCompany = { id: "zhonglian", name: "Zhonglian" };
@@ -191,7 +192,7 @@ function updateCompanyEntry() {
   companyEntryButton.disabled = !companyEntrySelect.value;
 }
 
-function startBusinessViews(user, admin, company = null) {
+function startBusinessViews(user, admin, company = null, shift = "Día") {
   if (!company && (workflowStop || stopCompanyChoices) && activeBusinessAdminMode === admin) return;
   stopBusinessViews();
   activeBusinessAdminMode = admin;
@@ -207,7 +208,7 @@ function startBusinessViews(user, admin, company = null) {
   document.getElementById("admin-nav").hidden = !isRootAdmin(user);
   document.querySelector(".user-meta small").textContent = admin ? "Administrador" : "Usuario aprobado";
   startRecordRealtime(user, admin, company.id);
-  workflowStop = mountWorkflow({ db, user, company, isAdmin: admin, isRootAdmin: isRootAdmin(user), showToast, dateInZone, dateLabel, number, escapeHtml });
+  workflowStop = mountWorkflow({ db, user, company, shift, isAdmin: admin, isRootAdmin: isRootAdmin(user), showToast, dateInZone, dateLabel, number, escapeHtml });
   setView("dashboard");
 }
 
@@ -240,9 +241,10 @@ companyEntryForm.addEventListener("submit", async (event) => {
   const admin = activeBusinessAdminMode;
   if (!user || !stopCompanyChoices || companyView.hidden || companyEntryButton.disabled) return;
   const selected = companyEntrySelect.value;
+  const shift = entryShift.value;
   const name = companyEntryName.value.trim();
   companyEntryError.textContent = "";
-  companyEntrySelect.disabled = companyEntryButton.disabled = true;
+  companyEntrySelect.disabled = entryShift.disabled = companyEntryButton.disabled = true;
   try {
     let company = companyChoices.find((item) => item.id === selected);
     if (selected === "__create__") {
@@ -261,13 +263,13 @@ companyEntryForm.addEventListener("submit", async (event) => {
       company = { id: ref.id, name };
     }
     if (company && currentUser?.uid === user.uid && stopCompanyChoices && !companyView.hidden && activeBusinessAdminMode === admin) {
-      startBusinessViews(user, admin, company);
+      startBusinessViews(user, admin, company, shift);
     }
   } catch (error) {
     console.error("No se pudo crear la empresa", error);
     companyEntryError.textContent = "No se pudo crear la empresa. Revisa la conexión e inténtalo otra vez.";
   } finally {
-    companyEntrySelect.disabled = false;
+    companyEntrySelect.disabled = entryShift.disabled = false;
     updateCompanyEntry();
   }
 });
@@ -280,6 +282,7 @@ function timestampMillis(value) {
 }
 
 onAuthStateChanged(auth, (user) => {
+  if (currentUser?.uid !== user?.uid) entryShift.value = "Día";
   currentUser = user;
   currentAccess = null;
   if (accessUnsubscribe) accessUnsubscribe();
@@ -355,6 +358,7 @@ document.getElementById("change-company").addEventListener("click", () => {
   if (!currentUser || !activeCompany) return;
   const user = currentUser;
   const admin = activeBusinessAdminMode;
+  entryShift.value = document.getElementById("shift-select").value;
   stopBusinessViews();
   startBusinessViews(user, admin);
 });

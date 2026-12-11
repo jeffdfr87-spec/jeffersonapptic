@@ -23,7 +23,7 @@ const DEFAULT_COMPANY_ID = "zhonglian";
 const DEFAULT_PHOTO = "/assets/fabimar-logo.webp";
 const MAX_PHOTO_DATA_URL = 650_000;
 
-export function mountWorkflow({ db, user, company, isAdmin, isRootAdmin, showToast, dateInZone, dateLabel, number, escapeHtml }) {
+export function mountWorkflow({ db, user, company, shift, isAdmin, isRootAdmin, showToast, dateInZone, dateLabel, number, escapeHtml }) {
   const functions = getFunctions(getApp(), "southamerica-west1");
   const handlers = [];
   const unsubscribers = [];
@@ -106,7 +106,7 @@ export function mountWorkflow({ db, user, company, isAdmin, isRootAdmin, showToa
   let selectedEmployee = null;
   let employeeEditId = null;
   const selectedCompanyId = company.id;
-  let selectedShift = "Día";
+  let selectedShift = shift;
   let workDate = dateInZone();
   let employeePhoto = { dataUrl: "", loaded: false, changed: false, removed: false, hadPhoto: false, currentVersionId: "", pointerCreatedAt: null };
   let pendingPasswordIssue = null;

@@ -11,7 +11,7 @@
     <link rel="apple-touch-icon" href="/assets/apple-touch-icon.png">
     <link rel="manifest" href="/manifest.webmanifest">
     <link rel="stylesheet" href="./styles.css?v=empresa-activa-20261211">
-    <script type="module" src="./app.js?v=empresa-activa-20261211"></script>
+    <script type="module" src="./app.js?v=empresa-turno-20261211"></script>
   </head>
   <body>
     <main id="auth-view" class="auth-screen">
@@ -85,12 +85,14 @@
     <main id="company-view" class="auth-screen access-screen" hidden>
       <div class="auth-card">
         <div class="brand brand-auth"><span class="brand-mark"><img class="brand-logo" src="/assets/fabimar-logo.webp" alt=""></span><span class="brand-copy"><strong>fabimar</strong><small>CONTROL DE PLANTA</small></span></div>
-        <h1>Elige tu <em>empresa</em></h1>
+        <h1>Elige empresa y <em>turno</em></h1>
         <form id="company-entry-form" class="login-form">
           <label for="entry-company">Empresa / planta</label>
           <select id="entry-company" required><option value="">Cargando empresas…</option></select>
           <label for="entry-company-name" hidden>Nombre de la nueva empresa</label>
           <input id="entry-company-name" maxlength="100" hidden>
+          <label for="entry-shift">Turno</label>
+          <select id="entry-shift" required><option value="Día">Día</option><option value="Noche">Noche</option></select>
           <p id="entry-company-error" class="form-error" role="alert"></p>
           <button id="enter-company" class="button button-primary login-button" type="submit" disabled>Entrar</button>
           <button id="company-sign-out" class="auth-switch" type="button">Cerrar sesión</button>
@@ -131,7 +133,7 @@
             <div class="user-chip">
               <button id="user-avatar" class="avatar" type="button" aria-label="Opciones de la cuenta" aria-expanded="false" aria-controls="account-menu">F</button>
               <div id="account-menu" class="account-menu" hidden>
-                <button id="change-company" class="button button-secondary" type="button">Cambiar empresa</button>
+                <button id="change-company" class="button button-secondary" type="button">Cambiar empresa o turno</button>
                 <button id="account-sign-out" class="button button-secondary" type="button">Cerrar sesión</button>
               </div>
               <span class="user-meta"><strong id="user-name">Administrador</strong><small>Administrador</small></span>
