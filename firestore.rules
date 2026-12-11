@@ -123,10 +123,6 @@ service cloud.firestore {
       return /databases/$(database)/documents/employeePhotos/$(employeeId);
     }
 
-    function assignmentPath(assignmentId) {
-      return /databases/$(database)/documents/dailyAssignments/$(assignmentId);
-    }
-
     function sessionPath(sessionId) {
       return /databases/$(database)/documents/weighingSessions/$(sessionId);
     }
@@ -441,23 +437,9 @@ service cloud.firestore {
         && getAfter(employeePath(data.employeeId)).data.cedula == data.cedula;
     }
 
-    function isAssignedForSession(sessionId, employeeId, ownerUid) {
-      let session = getAfter(sessionPath(sessionId)).data;
-      let assignmentId = session.fecha + '_' + session.turno + '_'
-        + employeeId + '_' + session.companyId;
-      return session.createdBy == ownerUid
-        && existsAfter(assignmentPath(assignmentId))
-        && getAfter(assignmentPath(assignmentId)).data.status == 'active'
-        && getAfter(assignmentPath(assignmentId)).data.employeeId == employeeId
-        && getAfter(assignmentPath(assignmentId)).data.companyId == session.companyId
-        && getAfter(assignmentPath(assignmentId)).data.fecha == session.fecha
-        && getAfter(assignmentPath(assignmentId)).data.turno == session.turno
-        && getAfter(assignmentPath(assignmentId)).data.createdBy == ownerUid;
-    }
-
     function isValidEntryForOpenSession(sessionId, data) {
       return sessionIsOpenAfter(sessionId)
-        && isAssignedForSession(sessionId, data.employeeId, data.createdBy)
+        && getAfter(sessionPath(sessionId)).data.createdBy == data.createdBy
         && employeeSnapshotMatches(data, data.createdBy);
     }
 

@@ -46,7 +46,6 @@ export function mountWorkflow({ db, user, isAdmin, isRootAdmin, showToast, dateI
   let selectedCompanyId = DEFAULT_COMPANY_ID;
   let selectedShift = "Día";
   let workDate = dateInZone();
-  let loadedPayroll = false;
   let employeePhoto = { dataUrl: "", loaded: false, changed: false, removed: false, hadPhoto: false, currentVersionId: "", pointerCreatedAt: null };
   let pendingPasswordIssue = null;
   let toast = showToast;
@@ -252,7 +251,6 @@ export function mountWorkflow({ db, user, isAdmin, isRootAdmin, showToast, dateI
     const changed = activeSession?.id !== ownOpen?.id;
     activeSession = ownOpen;
     if (changed) {
-      loadedPayroll = false;
       startActiveEntryListener(activeSession);
     }
     renderSessionControls();
@@ -267,12 +265,10 @@ export function mountWorkflow({ db, user, isAdmin, isRootAdmin, showToast, dateI
     summary.hidden = !activeSession;
     createButton.hidden = Boolean(activeSession);
     closeButton.hidden = !activeSession;
-    workspace.hidden = !activeSession || !loadedPayroll;
+    workspace.hidden = !activeSession;
     if (activeSession) {
       document.getElementById("session-number").textContent = `N.º ${String(activeSession.numero).padStart(4, "0")}`;
       document.getElementById("session-detail").textContent = `${currentCompany()?.name || "Empresa"} · Turno ${activeSession.turno} · ${dateLabel(activeSession.fecha)}`;
-      document.getElementById("load-payroll").textContent = loadedPayroll ? "Nómina cargada" : "Cargar nómina asignada";
-      document.getElementById("load-payroll").disabled = loadedPayroll;
     }
     renderAssignedEmployees();
   }
@@ -299,10 +295,6 @@ export function mountWorkflow({ db, user, isAdmin, isRootAdmin, showToast, dateI
     document.getElementById("employee-record-count").textContent = `${visible.length} ${visible.length === 1 ? "persona" : "personas"}`;
   }
 
-  function currentAssignmentsForContext() {
-    return contextAssignments().filter((assignment) => assignment.companyId === selectedCompanyId && assignment.createdBy === user.uid);
-  }
-
   function employeeTotalsInSession() {
     const totals = new Map();
     activeEntries.forEach((entry) => totals.set(entry.employeeId, (totals.get(entry.employeeId) || 0) + Number(entry.netLb || 0)));
@@ -312,18 +304,16 @@ export function mountWorkflow({ db, user, isAdmin, isRootAdmin, showToast, dateI
   function renderAssignedEmployees() {
     const tbody = document.getElementById("weigh-employee-rows");
     if (!tbody) return;
-    const list = currentAssignmentsForContext()
-      .map((assignment) => employees.find((item) => item.id === assignment.employeeId))
-      .filter((item) => item && item.activo !== false);
+    const list = ownedEmployees();
     const search = (document.getElementById("weigh-employee-search")?.value || "").trim().toLocaleLowerCase("es-EC");
     const totals = employeeTotalsInSession();
     const visible = list.filter((item) => `${item.nombres} ${item.apellidos} ${item.cedula}`.toLocaleLowerCase("es-EC").includes(search));
     document.getElementById("assigned-count").textContent = `${list.length} ${list.length === 1 ? "persona" : "personas"}`;
     if (!visible.length) {
-      tbody.innerHTML = `<tr><td class="empty-row" colspan="5">${list.length ? "No se encontraron personas." : "No hay personal asignado a esta empresa, fecha y turno."}</td></tr>`;
+      tbody.innerHTML = `<tr><td class="empty-row" colspan="5">${list.length ? "No se encontraron personas." : "No hay personas activas en tu nómina."}</td></tr>`;
       return;
     }
-    tbody.innerHTML = visible.map((item) => `<tr><td class="employee-name-cell">${escapeHtml(item.nombres)}</td><td class="employee-name-cell">${escapeHtml(item.apellidos)}</td><td class="employee-cedula-cell">${escapeHtml(item.cedula)}</td><td class="cumulative-cell">${number(totals.get(item.id) || 0, 1)} lb</td><td><button class="button button-primary button-small" data-weigh-employee="${escapeHtml(item.id)}" ${!activeSession || !loadedPayroll ? "disabled" : ""}>Pesar</button></td></tr>`).join("");
+    tbody.innerHTML = visible.map((item) => `<tr><td class="employee-name-cell">${escapeHtml(item.nombres)}</td><td class="employee-name-cell">${escapeHtml(item.apellidos)}</td><td class="employee-cedula-cell">${escapeHtml(item.cedula)}</td><td class="cumulative-cell">${number(totals.get(item.id) || 0, 1)} lb</td><td><button class="button button-primary button-small" data-weigh-employee="${escapeHtml(item.id)}" ${!activeSession ? "disabled" : ""}>Pesar</button></td></tr>`).join("");
   }
 
   function renderEntryRows() {
@@ -724,11 +714,6 @@ export function mountWorkflow({ db, user, isAdmin, isRootAdmin, showToast, dateI
   }
 
   async function createWeighingSession() {
-    const assigned = currentAssignmentsForContext().filter((item) => employees.some((employee) => employee.id === item.employeeId && employee.activo !== false));
-    if (!assigned.length) {
-      toast("Asigna personal a esta empresa, fecha y turno antes de crear la pesada.", true);
-      return;
-    }
     const button = document.getElementById("create-session");
     button.disabled = true;
     try {
@@ -769,7 +754,6 @@ export function mountWorkflow({ db, user, isAdmin, isRootAdmin, showToast, dateI
         closedAt: serverTimestamp(),
         updatedAt: serverTimestamp()
       });
-      loadedPayroll = false;
       toast("Pesada cerrada y guardada en el historial.");
     } catch (error) {
       console.error("No se pudo cerrar la pesada", error);
@@ -780,7 +764,7 @@ export function mountWorkflow({ db, user, isAdmin, isRootAdmin, showToast, dateI
   }
 
   function openWeighDialog(employee) {
-    if (!activeSession || !loadedPayroll) return;
+    if (!activeSession) return;
     selectedEmployee = employee;
     document.getElementById("weigh-employee-name").textContent = fullName(employee);
     document.getElementById("weigh-identity-name").textContent = fullName(employee);
@@ -851,7 +835,7 @@ export function mountWorkflow({ db, user, isAdmin, isRootAdmin, showToast, dateI
       toast("Pesaje individual guardado.");
     } catch (error) {
       console.error("No se pudo guardar el pesaje", error);
-      errorBox.textContent = "No se pudo guardar el pesaje. Verifica que la sesión siga abierta y que la persona esté asignada.";
+      errorBox.textContent = "No se pudo guardar el pesaje. Verifica que la sesión siga abierta y que la persona siga activa en tu nómina.";
       button.disabled = false;
     }
   }
@@ -1177,10 +1161,6 @@ export function mountWorkflow({ db, user, isAdmin, isRootAdmin, showToast, dateI
   on(assignmentDialog, "click", (event) => { if (event.target === assignmentDialog) assignmentDialog.close(); });
   on(document.getElementById("create-session"), "click", createWeighingSession);
   on(document.getElementById("close-session"), "click", closeWeighingSession);
-  on(document.getElementById("load-payroll"), "click", () => {
-    loadedPayroll = true;
-    renderSessionControls();
-  });
   on(document.getElementById("weigh-employee-search"), "input", renderAssignedEmployees);
   on(document.getElementById("weigh-employee-rows"), "click", (event) => {
     const button = event.target.closest("[data-weigh-employee]");

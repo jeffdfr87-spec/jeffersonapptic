@@ -11,7 +11,7 @@
     <link rel="apple-touch-icon" href="/assets/apple-touch-icon.png">
     <link rel="manifest" href="/manifest.webmanifest">
     <link rel="stylesheet" href="./styles.css?v=account-menu-20261211">
-    <script type="module" src="./app.js?v=account-menu-20261211"></script>
+    <script type="module" src="./app.js?v=auto-roster-20261211"></script>
   </head>
   <body>
     <main id="auth-view" class="auth-screen">
@@ -283,11 +283,10 @@
             </div>
             <section id="session-summary" class="session-summary" hidden>
               <div><span class="panel-kicker">PESADA ABIERTA</span><strong id="session-number">N.º —</strong><span id="session-detail"></span></div>
-              <button id="load-payroll" class="button button-secondary" type="button">Cargar nómina asignada</button>
             </section>
             <section id="weighing-workspace" class="weighing-workspace" hidden>
               <section class="panel records-panel full-records-panel employee-panel">
-                <div class="records-toolbar"><div><span class="panel-kicker">PERSONAL ASIGNADO</span><h2>Buscar persona</h2></div><div class="toolbar-right"><label class="search-box"><span aria-hidden="true">⌕</span><input id="weigh-employee-search" type="search" placeholder="Nombre, apellido o cédula" aria-label="Buscar personal"></label><span id="assigned-count" class="record-count">0 personas</span></div></div>
+                <div class="records-toolbar"><div><span class="panel-kicker">NÓMINA ACTIVA</span><h2>Buscar persona</h2></div><div class="toolbar-right"><label class="search-box"><span aria-hidden="true">⌕</span><input id="weigh-employee-search" type="search" placeholder="Nombre, apellido o cédula" aria-label="Buscar personal"></label><span id="assigned-count" class="record-count">0 personas</span></div></div>
                 <div class="table-scroll"><table><thead><tr><th>NOMBRES</th><th>APELLIDOS</th><th>CÉDULA</th><th>ACUMULADO EN ESTA PESADA</th><th></th></tr></thead><tbody id="weigh-employee-rows"></tbody></table></div>
               </section>
               <section class="panel records-panel full-records-panel">
