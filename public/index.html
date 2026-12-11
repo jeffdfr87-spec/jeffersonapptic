@@ -10,8 +10,8 @@
     <link rel="icon" type="image/png" sizes="16x16" href="/assets/favicon-16.png">
     <link rel="apple-touch-icon" href="/assets/apple-touch-icon.png">
     <link rel="manifest" href="/manifest.webmanifest">
-    <link rel="stylesheet" href="./styles.css?v=fabimar-brand-20261211">
-    <script type="module" src="./app.js?v=access-login-20261211"></script>
+    <link rel="stylesheet" href="./styles.css?v=account-menu-20261211">
+    <script type="module" src="./app.js?v=account-menu-20261211"></script>
   </head>
   <body>
     <main id="auth-view" class="auth-screen">
@@ -113,7 +113,10 @@
             <span id="sync-status" class="sync-status"><i></i> En vivo</span>
             <span class="top-divider"></span>
             <div class="user-chip">
-              <span id="user-avatar" class="avatar">F</span>
+              <button id="user-avatar" class="avatar" type="button" aria-label="Opciones de la cuenta" aria-expanded="false" aria-controls="account-menu">F</button>
+              <div id="account-menu" class="account-menu" hidden>
+                <button id="account-sign-out" class="button button-secondary" type="button">Cerrar sesión</button>
+              </div>
               <span class="user-meta"><strong id="user-name">Administrador</strong><small>Administrador</small></span>
             </div>
           </div>

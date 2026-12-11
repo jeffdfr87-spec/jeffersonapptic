@@ -96,6 +96,19 @@ input::placeholder, textarea::placeholder { color: #aeb8c2; }
 .sync-status.offline i { background: #c87b69; box-shadow: 0 0 0 3px rgba(200,123,105,.12); }
 .top-divider { width: 1px; height: 25px; background: var(--line); }
 .user-chip { display: flex; align-items: center; gap: 9px; }
+.user-chip { position: relative; }
+.user-chip .avatar { border: 0; cursor: pointer; }
+.account-menu {
+  position: absolute;
+  inset: calc(100% + 8px) 0 auto auto;
+  z-index: 20;
+  padding: 6px;
+  background: white;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  box-shadow: 0 8px 24px rgb(16 48 80 / 16%);
+  white-space: nowrap;
+}
 .avatar { width: 31px; height: 31px; display: grid; place-items: center; border-radius: 50%; background: #f2e8d6; color: #8e6b37; font: 700 11px var(--display); }
 .user-meta { display: grid; gap: 3px; }
 .user-meta strong { max-width: 180px; overflow: hidden; color: #344b65; font-size: 10px; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }

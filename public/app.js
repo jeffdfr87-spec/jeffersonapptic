@@ -214,6 +214,35 @@ onAuthStateChanged(auth, (user) => {
 });
 
 document.getElementById("sign-out").addEventListener("click", () => signOut(auth));
+const accountButton = document.getElementById("user-avatar");
+const accountMenu = document.getElementById("account-menu");
+const accountSignOut = document.getElementById("account-sign-out");
+
+function setAccountMenu(open) {
+  accountMenu.hidden = !open;
+  accountButton.setAttribute("aria-expanded", String(open));
+  if (open) accountSignOut.focus();
+}
+
+accountButton.addEventListener("click", () => setAccountMenu(accountMenu.hidden));
+document.addEventListener("click", (event) => {
+  if (!accountButton.contains(event.target) && !accountMenu.contains(event.target)) setAccountMenu(false);
+});
+document.addEventListener("keydown", (event) => {
+  if (event.key === "Escape" && !accountMenu.hidden) {
+    setAccountMenu(false);
+    accountButton.focus();
+  }
+});
+accountSignOut.addEventListener("click", async () => {
+  setAccountMenu(false);
+  try {
+    await signOut(auth);
+  } catch {
+    accountButton.focus();
+    showToast("No se pudo cerrar sesión. Inténtalo otra vez.", true);
+  }
+});
 document.getElementById("access-sign-out").addEventListener("click", () => signOut(auth));
 document.getElementById("password-change-sign-out").addEventListener("click", () => signOut(auth));
 
