@@ -129,7 +129,7 @@ export function mountWorkflow({ db, user, company, companies, workContext, isAdm
 
   const currentCompany = () => company;
   const fullName = (employee) => [employee?.nombres, employee?.apellidos].filter(Boolean).join(" ").trim();
-  const ownedEmployees = () => employees.filter((item) => item.createdBy === user.uid && item.activo !== false);
+  const ownedEmployees = () => employees.filter((item) => item.createdBy === user.uid && (item.companyId ?? DEFAULT_COMPANY_ID) === selectedCompanyId && item.activo !== false);
   const sessionEntriesPath = (sessionId) => collection(db, "weighings", sessionId, "entries");
   const appAdmin = isAdmin === true;
   const rootAdmin = isRootAdmin === true;
@@ -172,11 +172,11 @@ export function mountWorkflow({ db, user, company, companies, workContext, isAdm
     const reference = collection(db, "employees");
     const constraints = [];
     if (!appAdmin) constraints.push(where("createdBy", "==", user.uid));
-    if (selectedCompanyId !== DEFAULT_COMPANY_ID) constraints.push(where("companyId", "==", selectedCompanyId));
+    if (!appAdmin && selectedCompanyId !== DEFAULT_COMPANY_ID) constraints.push(where("companyId", "==", selectedCompanyId));
     const employeeQuery = constraints.length ? query(reference, ...constraints) : reference;
     unsubscribers.push(onSnapshot(employeeQuery, (snapshot) => {
       employees = snapshot.docs.map((item) => ({ id: item.id, ...item.data() }))
-        .filter((item) => (item.companyId ?? DEFAULT_COMPANY_ID) === selectedCompanyId)
+        .filter((item) => appAdmin || (item.companyId ?? DEFAULT_COMPANY_ID) === selectedCompanyId)
         .sort((a, b) => fullName(a).localeCompare(fullName(b), "es"));
       document.getElementById("nomina-count").textContent = employees.filter((item) => item.activo !== false).length;
       renderEmployeeTable();
@@ -333,8 +333,8 @@ export function mountWorkflow({ db, user, company, companies, workContext, isAdm
               <button class="row-action" data-employee-action="toggle" data-id="${escapeHtml(item.id)}">${item.activo === false ? "Reactivar" : "Suspender"}</button>
               <button class="row-action" data-employee-action="remove" data-id="${escapeHtml(item.id)}">Quitar</button>
             </div>`
-          : `<span class="readonly-label">Solo consulta</span>`;
-        return `<tr><td class="employee-name-cell">${escapeHtml(item.nombres)}</td><td class="employee-name-cell">${escapeHtml(item.apellidos)}${adminOwner}</td><td class="employee-cedula-cell">${escapeHtml(item.cedula)}</td><td>${item.edad == null ? "—" : escapeHtml(item.edad)}</td><td><span class="status-pill ${item.activo === false ? "status-muted" : "status-approved"}">${item.activo === false ? "Suspendido" : "Activo"}</span></td><td>${actions}</td></tr>`;
+          : appAdmin ? `<button class="row-action" data-employee-action="edit" data-id="${escapeHtml(item.id)}">Editar</button>` : "";
+        return `<tr><td class="employee-name-cell">${escapeHtml(item.nombres)}</td><td class="employee-name-cell">${escapeHtml(item.apellidos)}${appAdmin ? `<small class="owner-note">${escapeHtml(companyName(item.companyId))}</small>` : ""}${adminOwner}</td><td class="employee-cedula-cell">${escapeHtml(item.cedula)}</td><td>${item.edad == null ? "—" : escapeHtml(item.edad)}</td><td><span class="status-pill ${item.activo === false ? "status-muted" : "status-approved"}">${item.activo === false ? "Suspendido" : "Activo"}</span></td><td>${actions}</td></tr>`;
       }).join("");
     }
     document.getElementById("employee-record-count").textContent = `${visible.length} ${visible.length === 1 ? "persona" : "personas"}`;
@@ -745,6 +745,7 @@ export function mountWorkflow({ db, user, company, companies, workContext, isAdm
       const employeeRef = employeeEditId ? doc(db, "employees", employeeEditId) : doc(collection(db, "employees"));
       const batch = writeBatch(db);
       if (employeeEditId) {
+        delete payload.activo;
         batch.update(employeeRef, payload);
       } else {
         batch.set(employeeRef, { ...payload, companyId: selectedCompanyId, createdBy: user.uid, createdAt: serverTimestamp() });
@@ -1167,8 +1168,12 @@ export function mountWorkflow({ db, user, company, companies, workContext, isAdm
     const button = event.target.closest("[data-employee-action]");
     if (!button) return;
     const employee = employees.find((item) => item.id === button.dataset.id);
-    if (!employee || employee.createdBy !== user.uid) return;
-    if (button.dataset.employeeAction === "edit") showEmployeeDialog(employee);
+    if (!employee) return;
+    if (button.dataset.employeeAction === "edit" && (appAdmin || employee.createdBy === user.uid)) {
+      showEmployeeDialog(employee);
+      return;
+    }
+    if (employee.createdBy !== user.uid) return;
     if (["toggle", "remove"].includes(button.dataset.employeeAction)) {
       const remove = button.dataset.employeeAction === "remove";
       const next = !remove && employee.activo === false;
