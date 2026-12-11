@@ -249,6 +249,7 @@ export function mountWorkflow({ db, user, isAdmin, isRootAdmin, showToast, dateI
     unsubscribers.push(onSnapshot(sessionQuery, (snapshot) => {
       sessions = snapshot.docs.map((item) => ({ id: item.id, ...item.data() }))
         .sort((a, b) => Number(b.numero || 0) - Number(a.numero || 0));
+      updateConsultationSessions();
       refreshSessionContext();
       renderSessionHistory();
     }, (error) => {
@@ -446,6 +447,7 @@ export function mountWorkflow({ db, user, isAdmin, isRootAdmin, showToast, dateI
   }
 
   let consultationRows = [];
+  let consultationSessions = [];
   let consultationRange = null;
   let report = null;
   let consultationRevision = 0;
@@ -454,6 +456,7 @@ export function mountWorkflow({ db, user, isAdmin, isRootAdmin, showToast, dateI
   const consultationFrom = document.getElementById("consultation-from");
   const consultationTo = document.getElementById("consultation-to");
   const consultationSearch = document.getElementById("consultation-person");
+  const consultationSession = document.getElementById("consultation-session");
   const consultationGrouping = document.getElementById("consultation-period");
   const consultationPreset = document.getElementById("consultation-preset");
   const excelButton = document.getElementById("consultation-xlsx");
@@ -477,6 +480,21 @@ export function mountWorkflow({ db, user, isAdmin, isRootAdmin, showToast, dateI
     consultationStatus.textContent = "Pulsa Cargar consulta para ver los pesajes del rango.";
   }
 
+  function updateConsultationSessions() {
+    const previous = consultationSession.value;
+    const available = new Map([...consultationSessions, ...sessions].map((item) => [item.id, item]));
+    const matching = [...available.values()].filter((item) =>
+      item.status !== "void" && item.fecha >= consultationFrom.value && item.fecha <= consultationTo.value
+    ).sort((a, b) => b.fecha.localeCompare(a.fecha) || b.numero - a.numero);
+    consultationSession.replaceChildren(new Option("Todas las pesadas", ""));
+    for (const item of matching) {
+      const label = `N.º ${String(item.numero).padStart(4, "0")} · ${dateLabel(item.fecha)} · ${item.turno}`;
+      consultationSession.add(new Option(label, item.id));
+    }
+    if (matching.some((item) => item.id === previous)) consultationSession.value = previous;
+    else if (previous) invalidateConsultation();
+  }
+
   function selectConsultationPreset() {
     const preset = consultationPreset.value;
     if (preset === "custom") return;
@@ -484,6 +502,7 @@ export function mountWorkflow({ db, user, isAdmin, isRootAdmin, showToast, dateI
     consultationFrom.value = consultationPeriod(today, preset);
     consultationTo.value = today;
     consultationGrouping.value = preset;
+    updateConsultationSessions();
     invalidateConsultation();
   }
 
@@ -493,7 +512,7 @@ export function mountWorkflow({ db, user, isAdmin, isRootAdmin, showToast, dateI
     exportingReport = true;
     updateExportButtons();
     try {
-      const { downloadConsultation } = await import("./consultation-export.js");
+      const { downloadConsultation } = await import("./consultation-export.js?v=filtro-pesada-20261211");
       if (!disposed) await downloadConsultation(format, currentReport);
     } catch (error) {
       console.error("No se pudo exportar la consulta", error);
@@ -555,6 +574,7 @@ export function mountWorkflow({ db, user, isAdmin, isRootAdmin, showToast, dateI
     event.preventDefault();
     const from = consultationFrom.value;
     const to = consultationTo.value;
+    const selectedSession = consultationSession.value;
     invalidateConsultation();
     if (!from || !to || from > to) {
       consultationStatus.textContent = "Elige un rango de fechas válido.";
@@ -572,9 +592,17 @@ export function mountWorkflow({ db, user, isAdmin, isRootAdmin, showToast, dateI
       const matching = snapshot.docs.map((item) => ({ id: item.id, ...item.data() }))
         .filter((item) => item.status !== "void" && item.fecha >= from && item.fecha <= to)
         .sort((a, b) => b.fecha.localeCompare(a.fecha) || b.numero - a.numero);
+      if (disposed || revision !== consultationRevision) return;
+      consultationSessions = matching;
+      updateConsultationSessions();
+      const targeted = selectedSession ? matching.filter((item) => item.id === selectedSession) : matching;
+      if (selectedSession && !targeted.length) {
+        consultationStatus.textContent = "La pesada seleccionada ya no está disponible en este rango.";
+        return;
+      }
       const results = [];
-      for (let offset = 0; offset < matching.length && !disposed && revision === consultationRevision; offset += 8) {
-        const batch = await Promise.all(matching.slice(offset, offset + 8).map(async (session) => {
+      for (let offset = 0; offset < targeted.length && !disposed && revision === consultationRevision; offset += 8) {
+        const batch = await Promise.all(targeted.slice(offset, offset + 8).map(async (session) => {
           const entries = await getDocsFromServer(sessionEntriesPath(session.id));
           return entries.docs.map((entry) => ({ ...entry.data(), session }));
         }));
@@ -582,7 +610,7 @@ export function mountWorkflow({ db, user, isAdmin, isRootAdmin, showToast, dateI
       }
       if (disposed || revision !== consultationRevision) return;
       consultationRows = results;
-      consultationRange = { from, to };
+      consultationRange = { from, to, weighing: consultationSession.selectedOptions[0].textContent };
       renderConsultation();
     } catch (error) {
       if (disposed || revision !== consultationRevision) return;
@@ -1229,15 +1257,18 @@ export function mountWorkflow({ db, user, isAdmin, isRootAdmin, showToast, dateI
   on(document, "fabimar:view", setViewMode);
   consultationPreset.value = "day";
   consultationSearch.value = "";
+  consultationSession.replaceChildren(new Option("Todas las pesadas", ""));
   selectConsultationPreset();
   consultationForm.querySelector("button").disabled = false;
   on(consultationForm, "submit", loadConsultation);
   on(consultationSearch, "input", renderConsultation);
   on(consultationGrouping, "change", renderConsultation);
   on(consultationPreset, "change", selectConsultationPreset);
+  on(consultationSession, "change", invalidateConsultation);
   for (const dateInput of [consultationFrom, consultationTo]) {
     on(dateInput, "input", () => {
       consultationPreset.value = "custom";
+      updateConsultationSessions();
       invalidateConsultation();
     });
   }

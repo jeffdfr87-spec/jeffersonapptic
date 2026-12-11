@@ -11,7 +11,7 @@
     <link rel="apple-touch-icon" href="/assets/apple-touch-icon.png">
     <link rel="manifest" href="/manifest.webmanifest">
     <link rel="stylesheet" href="./styles.css?v=reportes-pesadas-20261211">
-    <script type="module" src="./app.js?v=reportes-pesadas-20261211"></script>
+    <script type="module" src="./app.js?v=filtro-pesada-20261211"></script>
   </head>
   <body>
     <main id="auth-view" class="auth-screen">
@@ -303,6 +303,7 @@
             <section class="panel records-panel full-records-panel">
               <form id="consultation-form" class="consultation-filters">
                 <label>Persona<input id="consultation-person" type="search" placeholder="Nombre, apellido o cédula"></label>
+                <label>Pesada<select id="consultation-session"><option value="">Todas las pesadas</option></select></label>
                 <label>Rango<select id="consultation-preset"><option value="day">Hoy</option><option value="week">Esta semana</option><option value="month">Este mes</option><option value="year">Este año</option><option value="custom">Personalizado</option></select></label>
                 <label>Desde<input id="consultation-from" type="date" required></label>
                 <label>Hasta<input id="consultation-to" type="date" required></label>

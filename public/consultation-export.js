@@ -1,13 +1,14 @@
 const headers = ["Fecha", "N.º pesada", "Empresa", "Turno", "Persona", "Cédula", "Libras netas"];
 
 export async function downloadConsultation(format, report) {
-  const { from, to, creator, generated, rows, summary, grouping, person } = report;
+  const { from, to, creator, generated, rows, summary, grouping, person, weighing = "Todas las pesadas" } = report;
   const filename = `pesadas-${from}-${to}`;
   const metadata = [
     ["Generado por", creator],
     ["Fecha y hora (Ecuador)", generated],
     ["Desde", from],
     ["Hasta", to],
+    ["Pesada", weighing],
     ["Persona", person || "Todas"],
     ["Agrupación", grouping]
   ];
@@ -42,7 +43,7 @@ export async function downloadConsultation(format, report) {
     pdf.setFontSize(17);
     pdf.text("Fabimar · Reporte de pesadas", 40, 15);
     pdf.setFontSize(9);
-    pdf.text(`${from} a ${to}  |  ${grouping}`, 40, 21);
+    pdf.text(`${from} a ${to}  |  ${grouping}  |  ${weighing}`, 40, 21);
     pdf.text(`Generado por ${creator} · ${generated} (Ecuador)`, 40, 26);
   };
   const options = { margin: { top: 34 }, headStyles: { fillColor: [27, 45, 72] }, styles: { fontSize: 9 } };
