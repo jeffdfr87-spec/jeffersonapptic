@@ -1,6 +1,6 @@
 # Fabimar · Avance de descabezado
 
-Aplicación web para registrar los kg recibidos y descabezados por lote, turno y responsable. El resumen se actualiza en tiempo real y permite exportar la bitácora a CSV.
+Aplicación web para registrar los kg recibidos y descabezados por lote, turno y responsable. El resumen se actualiza en tiempo real y permite exportar la bitácora a CSV. La pestaña NOMINA administra al personal de descabezado desde Firestore.
 
 ## Firebase
 
@@ -10,7 +10,10 @@ Aplicación web para registrar los kg recibidos y descabezados por lote, turno y
 - Firestore Enterprise database: `fabimaravance`
 - Región: `southamerica-west1` (Santiago)
 - Colección: `registros`
+- Colección protegida de personal: `nomina` (`nombre` y `cedula` como texto)
 - Inicio de sesión: Firebase Authentication con correo y contraseña
+
+El importador de NOMINA procesa el CSV dentro del navegador autenticado, conserva cédulas repetidas y evita volver a agregar filas ya cargadas. El archivo fuente y sus datos personales no se guardan en el repositorio público.
 
 La configuración web está en `public/firebase-config.js`; contiene identificadores públicos del SDK. Las reglas de Firestore restringen los datos al usuario administrador configurado en `firestore.rules`. No guardes contraseñas en este repositorio.
 
