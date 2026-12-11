@@ -24,7 +24,7 @@ import {
   where
 } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
 import { firebaseConfig } from "./firebase-config.js";
-import { mountWorkflow } from "./workflow.js?v=empresa-turno-20261211";
+import { mountWorkflow } from "./workflow.js?v=jornada-fija-20261211";
 import { getFunctions, httpsCallable } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-functions.js";
 
 const app = initializeApp(firebaseConfig);
@@ -47,6 +47,18 @@ const companyEntryButton = document.getElementById("enter-company");
 const companyEntryError = document.getElementById("entry-company-error");
 const defaultCompany = { id: "zhonglian", name: "Zhonglian" };
 let activeCompany = null;
+let workContext = null;
+const workContextKey = (uid) => `fabimar:jornada:${uid}`;
+
+function readWorkContext(uid) {
+  try {
+    const saved = JSON.parse(localStorage.getItem(workContextKey(uid)));
+    if (["Día", "Noche"].includes(saved?.shift) && /^\d{4}-\d{2}-\d{2}$/.test(saved.date)) return saved;
+  } catch (error) {
+    console.warn("No se pudo recuperar la jornada", error);
+  }
+  return null;
+}
 let companyChoices = [];
 let stopCompanyChoices = null;
 const accessView = document.getElementById("access-view");
@@ -157,6 +169,8 @@ function showAccess(status, missing = false) {
 
 function showCompanyPicker(user, admin) {
   showOnly("company");
+  entryShift.value = workContext?.shift || "Día";
+  entryShift.disabled = Boolean(workContext);
   companyEntryName.value = "";
   companyEntryError.textContent = "";
   companyEntrySelect.replaceChildren(new Option("Selecciona una empresa", ""));
@@ -192,7 +206,7 @@ function updateCompanyEntry() {
   companyEntryButton.disabled = !companyEntrySelect.value;
 }
 
-function startBusinessViews(user, admin, company = null, shift = "Día") {
+function startBusinessViews(user, admin, company = null) {
   if (!company && (workflowStop || stopCompanyChoices) && activeBusinessAdminMode === admin) return;
   stopBusinessViews();
   activeBusinessAdminMode = admin;
@@ -208,7 +222,7 @@ function startBusinessViews(user, admin, company = null, shift = "Día") {
   document.getElementById("admin-nav").hidden = !isRootAdmin(user);
   document.querySelector(".user-meta small").textContent = admin ? "Administrador" : "Usuario aprobado";
   startRecordRealtime(user, admin, company.id);
-  workflowStop = mountWorkflow({ db, user, company, shift, isAdmin: admin, isRootAdmin: isRootAdmin(user), showToast, dateInZone, dateLabel, number, escapeHtml });
+  workflowStop = mountWorkflow({ db, user, company, workContext, isAdmin: admin, isRootAdmin: isRootAdmin(user), showToast, dateInZone, dateLabel, number, escapeHtml });
   setView("dashboard");
 }
 
@@ -241,7 +255,7 @@ companyEntryForm.addEventListener("submit", async (event) => {
   const admin = activeBusinessAdminMode;
   if (!user || !stopCompanyChoices || companyView.hidden || companyEntryButton.disabled) return;
   const selected = companyEntrySelect.value;
-  const shift = entryShift.value;
+  const shift = workContext?.shift || entryShift.value;
   const name = companyEntryName.value.trim();
   companyEntryError.textContent = "";
   companyEntrySelect.disabled = entryShift.disabled = companyEntryButton.disabled = true;
@@ -263,13 +277,20 @@ companyEntryForm.addEventListener("submit", async (event) => {
       company = { id: ref.id, name };
     }
     if (company && currentUser?.uid === user.uid && stopCompanyChoices && !companyView.hidden && activeBusinessAdminMode === admin) {
-      startBusinessViews(user, admin, company, shift);
+      workContext = workContext || readWorkContext(user.uid) || { shift, date: dateInZone() };
+      try {
+        localStorage.setItem(workContextKey(user.uid), JSON.stringify(workContext));
+      } catch (error) {
+        console.warn("No se pudo guardar la jornada en este navegador", error);
+      }
+      startBusinessViews(user, admin, company);
     }
   } catch (error) {
     console.error("No se pudo crear la empresa", error);
     companyEntryError.textContent = "No se pudo crear la empresa. Revisa la conexión e inténtalo otra vez.";
   } finally {
-    companyEntrySelect.disabled = entryShift.disabled = false;
+    companyEntrySelect.disabled = false;
+    entryShift.disabled = Boolean(workContext);
     updateCompanyEntry();
   }
 });
@@ -282,7 +303,11 @@ function timestampMillis(value) {
 }
 
 onAuthStateChanged(auth, (user) => {
-  if (currentUser?.uid !== user?.uid) entryShift.value = "Día";
+  if (currentUser && currentUser.uid !== user?.uid) {
+    try { localStorage.removeItem(workContextKey(currentUser.uid)); }
+    catch (error) { console.warn("No se pudo limpiar la jornada guardada", error); }
+  }
+  workContext = user ? readWorkContext(user.uid) : null;
   currentUser = user;
   currentAccess = null;
   if (accessUnsubscribe) accessUnsubscribe();
@@ -358,7 +383,6 @@ document.getElementById("change-company").addEventListener("click", () => {
   if (!currentUser || !activeCompany) return;
   const user = currentUser;
   const admin = activeBusinessAdminMode;
-  entryShift.value = document.getElementById("shift-select").value;
   stopBusinessViews();
   startBusinessViews(user, admin);
 });

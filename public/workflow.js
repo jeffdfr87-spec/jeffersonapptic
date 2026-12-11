@@ -23,7 +23,7 @@ const DEFAULT_COMPANY_ID = "zhonglian";
 const DEFAULT_PHOTO = "/assets/fabimar-logo.webp";
 const MAX_PHOTO_DATA_URL = 650_000;
 
-export function mountWorkflow({ db, user, company, shift, isAdmin, isRootAdmin, showToast, dateInZone, dateLabel, number, escapeHtml }) {
+export function mountWorkflow({ db, user, company, workContext, isAdmin, isRootAdmin, showToast, dateInZone, dateLabel, number, escapeHtml }) {
   const functions = getFunctions(getApp(), "southamerica-west1");
   const handlers = [];
   const unsubscribers = [];
@@ -106,8 +106,7 @@ export function mountWorkflow({ db, user, company, shift, isAdmin, isRootAdmin, 
   let selectedEmployee = null;
   let employeeEditId = null;
   const selectedCompanyId = company.id;
-  let selectedShift = shift;
-  let workDate = dateInZone();
+  const { shift: selectedShift, date: workDate } = workContext;
   let employeePhoto = { dataUrl: "", loaded: false, changed: false, removed: false, hadPhoto: false, currentVersionId: "", pointerCreatedAt: null };
   let pendingPasswordIssue = null;
   let toast = showToast;
@@ -118,8 +117,6 @@ export function mountWorkflow({ db, user, company, shift, isAdmin, isRootAdmin, 
     handlers.push([element, eventName, callback]);
   };
 
-  const shiftSelect = document.getElementById("shift-select");
-  const dateInput = document.getElementById("work-date");
   const employeeDialog = document.getElementById("employee-dialog");
   const employeeForm = document.getElementById("employee-form");
   const weighDialog = document.getElementById("weigh-dialog");
@@ -151,10 +148,6 @@ export function mountWorkflow({ db, user, company, shift, isAdmin, isRootAdmin, 
     if (!element) return;
     element.classList.toggle("offline", !online);
     element.innerHTML = "<i></i>" + escapeHtml(label);
-  }
-
-  function setContextDate() {
-    dateInput.value = workDate;
   }
 
   function updateContextLabels() {
@@ -1070,19 +1063,6 @@ export function mountWorkflow({ db, user, company, shift, isAdmin, isRootAdmin, 
     }
   }
 
-  function onShiftChange() {
-    selectedShift = shiftSelect.value;
-    updateContextLabels();
-  }
-
-  function onDateChange() {
-    if (!dateInput.value) return;
-    workDate = dateInput.value;
-    updateContextLabels();
-  }
-
-  on(shiftSelect, "change", onShiftChange);
-  on(dateInput, "change", onDateChange);
   on(document.getElementById("employee-search"), "input", renderEmployeeTable);
   on(document.getElementById("new-employee"), "click", () => showEmployeeDialog());
   on(document.getElementById("employee-form"), "submit", saveEmployee);
@@ -1185,10 +1165,10 @@ export function mountWorkflow({ db, user, company, shift, isAdmin, isRootAdmin, 
   on(document.getElementById("done-temporary-password"), "click", confirmTemporaryPassword);
   on(resetDialog, "click", (event) => { if (event.target === resetDialog) { resetDialog.close(); pendingPasswordIssue = null; } });
 
-  setContextDate();
+  document.getElementById("current-shift").textContent = selectedShift;
+  document.getElementById("current-work-date").textContent = dateLabel(workDate);
   document.getElementById("current-company-name").textContent = company.name;
   updateContextLabels();
-  shiftSelect.value = selectedShift;
   document.getElementById("admin-nav").hidden = !rootAdmin;
   observeEmployees();
   observeSessions();

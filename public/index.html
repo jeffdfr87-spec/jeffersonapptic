@@ -10,8 +10,8 @@
     <link rel="icon" type="image/png" sizes="16x16" href="/assets/favicon-16.png">
     <link rel="apple-touch-icon" href="/assets/apple-touch-icon.png">
     <link rel="manifest" href="/manifest.webmanifest">
-    <link rel="stylesheet" href="./styles.css?v=empresa-activa-20261211">
-    <script type="module" src="./app.js?v=empresa-turno-20261211"></script>
+    <link rel="stylesheet" href="./styles.css?v=jornada-fija-20261211">
+    <script type="module" src="./app.js?v=jornada-fija-20261211"></script>
   </head>
   <body>
     <main id="auth-view" class="auth-screen">
@@ -133,7 +133,7 @@
             <div class="user-chip">
               <button id="user-avatar" class="avatar" type="button" aria-label="Opciones de la cuenta" aria-expanded="false" aria-controls="account-menu">F</button>
               <div id="account-menu" class="account-menu" hidden>
-                <button id="change-company" class="button button-secondary" type="button">Cambiar empresa o turno</button>
+                <button id="change-company" class="button button-secondary" type="button">Cambiar empresa</button>
                 <button id="account-sign-out" class="button button-secondary" type="button">Cerrar sesión</button>
               </div>
               <span class="user-meta"><strong id="user-name">Administrador</strong><small>Administrador</small></span>
@@ -143,8 +143,8 @@
 
         <section class="contextbar" aria-label="Contexto de trabajo">
           <div class="select-wrap"><span>EMPRESA / PLANTA</span><strong id="current-company-name"></strong></div>
-          <label class="select-wrap" for="shift-select"><span>TURNO</span><select id="shift-select"><option value="Día">Día</option><option value="Noche">Noche</option></select></label>
-          <label class="select-wrap date-select-wrap" for="work-date"><span>FECHA DE TRABAJO</span><input id="work-date" type="date"></label>
+          <div class="select-wrap"><span>TURNO</span><strong id="current-shift"></strong></div>
+          <div class="select-wrap"><span>FECHA DE TRABAJO</span><strong id="current-work-date"></strong></div>
         </section>
 
         <main class="page-content">

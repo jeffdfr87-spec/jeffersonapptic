@@ -209,7 +209,8 @@ tbody tr:hover { background: #fffdf9; }
 #consultation-rows details summary { cursor: pointer; }
 #consultation-rows details ul { padding-inline-start: 16px; }
 #company-entry-form select { width: 100%; padding: 14px; border: 1px solid var(--line); border-radius: 8px; background: white; color: inherit; font: inherit; }
-#current-company-name { display: block; padding: 10px 0; overflow-wrap: anywhere; }
+.contextbar .select-wrap::after { content: none; }
+#current-company-name, #current-shift, #current-work-date { display: block; padding: 10px 0; overflow-wrap: anywhere; }
 .account-menu .button { display: block; width: 100%; }
 .account-menu .button + .button { margin-top: 6px; }
 .empty-row { padding: 29px 10px !important; color: #8995a2 !important; text-align: center; font-size: 11px !important; }
