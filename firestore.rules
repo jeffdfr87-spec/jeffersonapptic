@@ -1,0 +1,104 @@
+rules_version = '2';
+
+// ===============================================================
+// Assumed Data Model
+// ===============================================================
+//
+// Collection: registros
+// Document ID: Firestore-generated string
+// Fields (all required):
+//   - lot: string, 1-30 chars; lot identifier
+//   - date: string, YYYY-MM-DD; plant-local production date
+//   - shift: string, one of Mañana, Tarde, Noche
+//   - operator: string, 1-60 chars; responsible operator
+//   - receivedKg: number, > 0 and <= 1,000,000
+//   - processedKg: number, >= 0 and <= receivedKg
+//   - note: string, up to 300 chars
+//   - createdBy: string, immutable Firebase UID of creator
+//   - createdAt: timestamp, immutable server timestamp
+//   - updatedAt: timestamp, server timestamp for last change
+//
+// Reads and writes are restricted to the administrator email configured below.
+// ===============================================================
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isAdmin() {
+      return isAuthenticated()
+        && request.auth.token.email == 'jefferson@jeffersonapptic.com';
+    }
+
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    function uidUnchanged() {
+      return request.resource.data.createdBy == request.auth.uid;
+    }
+
+    function uidNotModified() {
+      return request.resource.data.createdBy == resource.data.createdBy;
+    }
+
+    function isValidRecord() {
+      let data = request.resource.data;
+      return data.keys().hasAll([
+          'lot', 'date', 'shift', 'operator', 'receivedKg', 'processedKg',
+          'note', 'createdBy', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'lot', 'date', 'shift', 'operator', 'receivedKg', 'processedKg',
+          'note', 'createdBy', 'createdAt', 'updatedAt'
+        ])
+        && data.lot is string
+        && data.lot.size() >= 1
+        && data.lot.size() <= 30
+        && data.date is string
+        && data.date.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+        && data.shift is string
+        && data.shift in ['Mañana', 'Tarde', 'Noche']
+        && data.operator is string
+        && data.operator.size() >= 1
+        && data.operator.size() <= 60
+        && data.receivedKg is number
+        && data.receivedKg > 0
+        && data.receivedKg <= 1000000
+        && data.processedKg is number
+        && data.processedKg >= 0
+        && data.processedKg <= data.receivedKg
+        && data.note is string
+        && data.note.size() <= 300
+        && data.createdBy is string
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    match /registros/{recordId} {
+      allow read: if isAdmin();
+
+      allow create: if isAdmin()
+        && isValidRecord()
+        && uidUnchanged()
+        && isOwner(request.resource.data.createdBy)
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.updatedAt == request.time;
+
+      allow update: if isAdmin()
+        && isValidRecord()
+        && uidNotModified()
+        && request.resource.data.createdAt == resource.data.createdAt
+        && request.resource.data.updatedAt == request.time;
+
+      allow delete: if isAdmin();
+    }
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
+
