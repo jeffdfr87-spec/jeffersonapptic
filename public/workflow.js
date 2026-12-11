@@ -39,6 +39,7 @@ export function mountWorkflow({ db, user, isAdmin, isRootAdmin, showToast, dateI
   let sessions = [];
   let activeEntries = [];
   let entriesOnline = false;
+  let entryReadError = false;
   let closingSession = false;
   let syncingEntries = false;
   let syncFailed = false;
@@ -141,7 +142,7 @@ export function mountWorkflow({ db, user, isAdmin, isRootAdmin, showToast, dateI
   const ownedEmployees = () => employees.filter((item) => item.createdBy === user.uid && item.activo !== false);
   const contextAssignments = (date = workDate, shift = selectedShift) => assignments.filter((item) => item.fecha === date && item.turno === shift && item.status === "active");
   const activeAssignmentFor = (employeeId, date = workDate, shift = selectedShift) => contextAssignments(date, shift).find((item) => item.employeeId === employeeId);
-  const sessionEntriesPath = (sessionId) => collection(db, "weighingSessions", sessionId, "entries");
+  const sessionEntriesPath = (sessionId) => collection(db, "weighings", sessionId, "entries");
   const appAdmin = isAdmin === true;
   const rootAdmin = isRootAdmin === true;
 
@@ -300,6 +301,7 @@ export function mountWorkflow({ db, user, isAdmin, isRootAdmin, showToast, dateI
     activeEntriesUnsubscribe = null;
     activeEntries = [];
     entriesOnline = false;
+    entryReadError = false;
     if (!session) {
       renderEntryRows();
       return;
@@ -312,9 +314,9 @@ export function mountWorkflow({ db, user, isAdmin, isRootAdmin, showToast, dateI
       if (entriesOnline) void syncPendingEntries();
     }, (error) => {
       entriesOnline = false;
+      entryReadError = true;
       renderSessionControls();
       console.error("No se pudo cargar el detalle de la pesada", error);
-      toast("No se pudo cargar el detalle de la pesada.", true);
     });
   }
 
@@ -344,7 +346,8 @@ export function mountWorkflow({ db, user, isAdmin, isRootAdmin, showToast, dateI
       ? "El navegador no pudo leer los pesajes locales."
       : pending
         ? `${pending} pesaje(s) guardados en este dispositivo. ${syncFailed ? "Se reintentará la sincronización." : "Pendientes de sincronizar."}`
-        : online ? "" : "Sin conexión con Firestore. Puedes pesar y sincronizar después.";
+        : entryReadError ? "No se pudo consultar el detalle. Recarga la página para volver a intentar."
+          : online ? "" : "Sin conexión con Firestore. Puedes pesar y sincronizar después.";
     workspace.hidden = !activeSession;
     if (activeSession) {
       document.getElementById("session-number").textContent = `N.º ${String(activeSession.numero).padStart(4, "0")}`;
