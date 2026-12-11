@@ -5,7 +5,7 @@ Aplicación web para registrar los kg recibidos y descabezados por lote, turno y
 ## Firebase
 
 - Proyecto: `jeffersonapptic`
-- Web app: `fabimaravance`
+- Web app alias: `jeffersonapptic`
 - Hosting: `https://fabimaravance.web.app`
 - Firestore Enterprise database: `fabimaravance`
 - Región: `southamerica-west1` (Santiago)
