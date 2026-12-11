@@ -1,66 +1,71 @@
 import { initializeApp } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-app.js";
 import {
+  createUserWithEmailAndPassword,
   getAuth,
   onAuthStateChanged,
   signInWithEmailAndPassword,
-  signOut
+  signOut,
+  updateProfile
 } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-auth.js";
 import {
   addDoc,
   collection,
-  deleteDoc,
   doc,
-  getDocs,
   getFirestore,
-  limit,
   onSnapshot,
   orderBy,
   query,
   serverTimestamp,
-  writeBatch,
-  updateDoc
+  setDoc,
+  updateDoc,
+  where
 } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
 import { firebaseConfig } from "./firebase-config.js";
+import { mountWorkflow } from "./workflow.js";
+import { getFunctions, httpsCallable } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-functions.js";
 
 const app = initializeApp(firebaseConfig);
 const auth = getAuth(app);
-// Enterprise Firestore databases use a named database; live snapshots keep the
-// production dashboard current as the floor records each lot.
 const db = getFirestore(app, "fabimaravance");
+const functions = getFunctions(app, "southamerica-west1");
 const zone = "America/Guayaquil";
+const ADMIN_EMAIL = "jefferson@jeffersonapptic.com";
+const EMPLOYEE_DOMAIN = "@favimaravance.com";
 const authView = document.getElementById("auth-view");
 const appView = document.getElementById("app-view");
+const accessView = document.getElementById("access-view");
+const passwordChangeView = document.getElementById("password-change-view");
 const loginForm = document.getElementById("login-form");
 const loginError = document.getElementById("login-error");
+const registerForm = document.getElementById("register-form");
+const recoveryForm = document.getElementById("recovery-form");
+const passwordChangeForm = document.getElementById("password-change-form");
 const recordDialog = document.getElementById("record-dialog");
 const recordForm = document.getElementById("record-form");
 const recordError = document.getElementById("record-error");
-const employeeDialog = document.getElementById("employee-dialog");
-const employeeForm = document.getElementById("employee-form");
-const employeeError = document.getElementById("employee-error");
 
 let currentUser = null;
+let currentAccess = null;
 let records = [];
-let employees = [];
-let unsubscribeRecords = null;
-let unsubscribeEmployees = null;
+let recordUnsubscribe = null;
+let accessUnsubscribe = null;
+let workflowStop = null;
 let editId = null;
-let employeeEditId = null;
 let toastTimer = null;
 
 function dateInZone(date = new Date()) {
-  const values = Object.fromEntries(new Intl.DateTimeFormat("en", {
+  const parts = Object.fromEntries(new Intl.DateTimeFormat("en", {
     timeZone: zone,
     year: "numeric",
     month: "2-digit",
     day: "2-digit"
   }).formatToParts(date).map((part) => [part.type, part.value]));
-  return values.year + "-" + values.month + "-" + values.day;
+  return parts.year + "-" + parts.month + "-" + parts.day;
 }
 
-function dateLabel(value, options = { day: "2-digit", month: "short" }) {
+function dateLabel(value, options = { day: "2-digit", month: "short", year: "numeric" }) {
   if (!value) return "—";
-  const [year, month, day] = value.split("-").map(Number);
+  const [year, month, day] = String(value).split("-").map(Number);
   return new Intl.DateTimeFormat("es-EC", options).format(new Date(year, month - 1, day, 12));
 }
 
@@ -74,169 +79,309 @@ function escapeHtml(value) {
   })[char]);
 }
 
-function parseCsvRows(text, delimiter) {
-  const rows = [];
-  let row = [];
-  let field = "";
-  let quoted = false;
-  for (let index = 0; index < text.length; index += 1) {
-    const char = text[index];
-    if (char === '"') {
-      if (quoted && text[index + 1] === '"') {
-        field += '"';
-        index += 1;
-      } else {
-        quoted = !quoted;
-      }
-    } else if (!quoted && char === delimiter) {
-      row.push(field);
-      field = "";
-    } else if (!quoted && (char === "\n" || char === "\r")) {
-      row.push(field);
-      if (row.some((value) => value.trim())) rows.push(row);
-      row = [];
-      field = "";
-      if (char === "\r" && text[index + 1] === "\n") index += 1;
-    } else {
-      field += char;
-    }
-  }
-  row.push(field);
-  if (row.some((value) => value.trim())) rows.push(row);
-  return rows;
-}
-
-function parseEmployeeCsv(text) {
-  const normalizeHeader = (value) => String(value || "")
-    .replace(/^\uFEFF/, "")
-    .trim()
-    .normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "")
-    .toLowerCase();
-  let rows = parseCsvRows(text, ";");
-  let headerIndex = rows.findIndex((row) => row.map(normalizeHeader).includes("cedula") && row.map(normalizeHeader).includes("personal de descabezado"));
-  if (headerIndex < 0) {
-    rows = parseCsvRows(text, ",");
-    headerIndex = rows.findIndex((row) => row.map(normalizeHeader).includes("cedula") && row.map(normalizeHeader).includes("personal de descabezado"));
-  }
-  if (headerIndex < 0) throw new Error("No se encontraron las columnas de personal y cédula.");
-  const headers = rows[headerIndex].map(normalizeHeader);
-  const nameIndex = headers.indexOf("personal de descabezado");
-  const cedulaIndex = headers.indexOf("cedula");
-  const imported = rows.slice(headerIndex + 1).map((values) => ({
-    nombre: String(values[nameIndex] || "").trim(),
-    cedula: String(values[cedulaIndex] || "").trim()
-  })).filter((item) => item.nombre || item.cedula);
-  if (!imported.length) throw new Error("El archivo no contiene personas para importar.");
-  if (imported.some((item) => !item.nombre || !item.cedula || item.nombre.length > 100 || !/^[0-9]{1,20}$/.test(item.cedula))) {
-    throw new Error("Revisa el archivo: cada persona necesita nombre y cédula numérica.");
-  }
-  return imported;
-}
-
-function employeeKey(item) {
-  const nombre = String(item.nombre || "").normalize("NFC").trim().toLocaleLowerCase("es-EC");
-  return nombre + "\u0000" + String(item.cedula || "").trim();
-}
-
 function showToast(message, isError = false) {
   const toast = document.getElementById("toast");
   toast.textContent = message;
   toast.classList.toggle("error", isError);
   toast.classList.add("show");
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => toast.classList.remove("show"), 2800);
+  toastTimer = setTimeout(() => toast.classList.remove("show"), 3200);
 }
 
-function setSyncState(online, label = "") {
-  const element = document.getElementById("sync-status");
-  element.classList.toggle("offline", !online);
-  element.innerHTML = "<i></i>" + escapeHtml(label || (online ? "En vivo" : "Sin conexión"));
+function isAdmin(user = currentUser) {
+  return String(user?.email || "").toLowerCase() === ADMIN_EMAIL || (currentAccess?.status === "approved" && currentAccess?.role === "admin");
 }
 
-function explainAuthError(error) {
-  const messages = {
-    "auth/invalid-credential": "Correo o contraseña incorrectos.",
-    "auth/user-not-found": "No encontramos una cuenta con ese correo.",
-    "auth/wrong-password": "La contraseña no es correcta.",
-    "auth/too-many-requests": "Demasiados intentos. Espera un momento y vuelve a probar.",
-    "auth/network-request-failed": "No hay conexión. Revisa tu red e inténtalo otra vez."
-  };
-  return messages[error?.code] || "No se pudo iniciar sesión. Verifica tus datos e inténtalo de nuevo.";
+function isRootAdmin(user = currentUser) {
+  return String(user?.email || "").toLowerCase() === ADMIN_EMAIL;
 }
 
-loginForm.addEventListener("submit", async (event) => {
-  event.preventDefault();
-  loginError.textContent = "";
-  const submit = loginForm.querySelector("button[type=submit]");
-  submit.disabled = true;
-  submit.innerHTML = "Ingresando…";
-  const form = new FormData(loginForm);
-  try {
-    await signInWithEmailAndPassword(auth, String(form.get("email")).trim(), String(form.get("password")));
-    loginForm.reset();
-  } catch (error) {
-    loginError.textContent = explainAuthError(error);
-  } finally {
-    submit.disabled = false;
-    submit.innerHTML = 'Ingresar <span aria-hidden="true">↗</span>';
-  }
-});
+function stopBusinessViews() {
+  if (workflowStop) workflowStop();
+  if (recordUnsubscribe) recordUnsubscribe();
+  workflowStop = null;
+  recordUnsubscribe = null;
+  records = [];
+  document.getElementById("records-rows").replaceChildren();
+  document.getElementById("dashboard-rows").replaceChildren();
+}
 
-onAuthStateChanged(auth, (user) => {
-  currentUser = user;
-  if (!user) {
-    if (unsubscribeRecords) unsubscribeRecords();
-    if (unsubscribeEmployees) unsubscribeEmployees();
-    unsubscribeRecords = null;
-    unsubscribeEmployees = null;
-    records = [];
-    employees = [];
-    document.getElementById("nomina-rows").replaceChildren();
-    document.getElementById("nomina-count").textContent = "0";
-    document.getElementById("employee-record-count").textContent = "0 personas";
-    authView.hidden = false;
-    appView.hidden = true;
-    return;
-  }
-  authView.hidden = true;
-  appView.hidden = false;
-  const email = user.email || "Administrador";
-  document.getElementById("user-name").textContent = email;
-  document.getElementById("user-avatar").textContent = email.slice(0, 1).toUpperCase();
-  startRealtime();
-  startNominaRealtime();
-});
+function showOnly(view) {
+  authView.hidden = view !== "auth";
+  accessView.hidden = view !== "access";
+  passwordChangeView.hidden = view !== "password";
+  appView.hidden = view !== "app";
+}
 
-document.getElementById("sign-out").addEventListener("click", () => signOut(auth));
+function showAccess(status, missing = false) {
+  stopBusinessViews();
+  showOnly("access");
+  const title = document.getElementById("access-title");
+  const message = document.getElementById("access-message");
+  const requestButton = document.getElementById("request-access");
+  requestButton.hidden = !missing;
+  const content = {
+    pending: ["Cuenta pendiente", "Tu solicitud está en revisión. El administrador aprobará o rechazará el acceso."],
+    rejected: ["Acceso rechazado", "El administrador rechazó esta solicitud. Contacta al administrador si necesitas una revisión."],
+    suspended: ["Cuenta suspendida", "El acceso a los datos está suspendido. Contacta al administrador."],
+    missing: ["Solicita acceso", "Esta cuenta aún no tiene una solicitud de acceso registrada."]
+  }[status] || ["Acceso restringido", "El administrador debe habilitar esta cuenta para continuar."];
+  title.textContent = content[0];
+  message.textContent = content[1];
+}
 
-function startRealtime() {
-  if (unsubscribeRecords) unsubscribeRecords();
-  setSyncState(true, "Conectando");
-  const recentRecords = query(collection(db, "registros"), orderBy("createdAt", "desc"), limit(300));
-  unsubscribeRecords = onSnapshot(recentRecords, (snapshot) => {
-    records = snapshot.docs.map((item) => ({ id: item.id, ...item.data() }));
-    setSyncState(true, "En vivo");
+function startBusinessViews(user, admin) {
+  if (workflowStop && currentUser?.uid === user.uid) return;
+  stopBusinessViews();
+  showOnly("app");
+  const email = user.email || "Usuario";
+  document.getElementById("user-name").textContent = user.displayName || email;
+  document.getElementById("user-avatar").textContent = (user.displayName || email).slice(0, 1).toUpperCase();
+  document.getElementById("admin-nav").hidden = !isRootAdmin(user);
+  document.querySelector(".user-meta small").textContent = admin ? "Administrador" : "Usuario aprobado";
+  startRecordRealtime(user, admin);
+  workflowStop = mountWorkflow({ db, user, isAdmin: admin, isRootAdmin: isRootAdmin(user), adminEmail: ADMIN_EMAIL, showToast, dateInZone, dateLabel, number, escapeHtml });
+}
+
+function startRecordRealtime(user, admin) {
+  const base = collection(db, "registros");
+  const recordsQuery = admin ? base : query(base, where("createdBy", "==", user.uid));
+  document.getElementById("sync-status").innerHTML = "<i></i> Conectando";
+  recordUnsubscribe = onSnapshot(recordsQuery, (snapshot) => {
+    records = snapshot.docs.map((item) => ({ id: item.id, ...item.data() }))
+      .sort((a, b) => timestampMillis(b.createdAt) - timestampMillis(a.createdAt));
+    document.getElementById("sync-status").classList.remove("offline");
+    document.getElementById("sync-status").innerHTML = "<i></i> En vivo";
     renderAll();
   }, (error) => {
     console.error("No se pudo leer la bitácora", error);
-    setSyncState(false);
+    document.getElementById("sync-status").classList.add("offline");
+    document.getElementById("sync-status").innerHTML = "<i></i> Sin conexión";
     showToast("No se pudo cargar la bitácora. Comprueba el acceso de esta cuenta.", true);
   });
 }
 
-function startNominaRealtime() {
-  if (unsubscribeEmployees) unsubscribeEmployees();
-  const orderedEmployees = query(collection(db, "nomina"), orderBy("nombre"));
-  unsubscribeEmployees = onSnapshot(orderedEmployees, (snapshot) => {
-    employees = snapshot.docs.map((item) => ({ id: item.id, ...item.data() }));
-    document.getElementById("nomina-count").textContent = employees.length;
-    renderNominaTable();
-  }, (error) => {
-    console.error("No se pudo leer la nómina", error);
-    showToast("No se pudo cargar NOMINA. Comprueba el acceso de esta cuenta.", true);
-  });
+function timestampMillis(value) {
+  if (value?.toMillis) return value.toMillis();
+  if (value instanceof Date) return value.getTime();
+  return 0;
 }
+
+onAuthStateChanged(auth, (user) => {
+  currentUser = user;
+  currentAccess = null;
+  if (accessUnsubscribe) accessUnsubscribe();
+  accessUnsubscribe = null;
+  stopBusinessViews();
+  if (!user) {
+    showOnly("auth");
+    document.getElementById("admin-nav").hidden = true;
+    return;
+  }
+  if (isAdmin(user)) {
+    startBusinessViews(user, true);
+    return;
+  }
+  showAccess("pending", true);
+  accessUnsubscribe = onSnapshot(doc(db, "userAccess", user.uid), (snapshot) => {
+    if (!snapshot.exists()) {
+      currentAccess = null;
+      showAccess("missing", true);
+      return;
+    }
+    currentAccess = snapshot.data();
+    document.getElementById("request-access").hidden = true;
+    if (currentAccess.status !== "approved") {
+      showAccess(currentAccess.status || "pending");
+      return;
+    }
+    if (currentAccess.mustChangePassword === true) {
+      stopBusinessViews();
+      showOnly("password");
+      return;
+    }
+    startBusinessViews(user, isAdmin(user));
+  }, (error) => {
+    console.error("No se pudo verificar el acceso", error);
+    showAccess("pending");
+    document.getElementById("access-message").textContent = "No se pudo comprobar el estado. Revisa la conexión y vuelve a iniciar sesión.";
+  });
+});
+
+document.getElementById("sign-out").addEventListener("click", () => signOut(auth));
+document.getElementById("access-sign-out").addEventListener("click", () => signOut(auth));
+document.getElementById("password-change-sign-out").addEventListener("click", () => signOut(auth));
+
+function toggleAuthPanel(panel) {
+  const login = panel === "login";
+  const register = panel === "register";
+  loginForm.hidden = !login;
+  registerForm.hidden = !register;
+  recoveryForm.hidden = panel !== "recovery";
+  document.getElementById("show-register").hidden = !login;
+  document.getElementById("show-recovery").hidden = !login;
+  document.getElementById("auth-view").classList.toggle("auth-register-mode", !login);
+  if (panel === "register") document.getElementById("register-name").focus();
+  else if (panel === "recovery") document.getElementById("recovery-email").focus();
+  else document.getElementById("login-email").focus();
+}
+
+document.getElementById("show-register").addEventListener("click", () => toggleAuthPanel("register"));
+document.getElementById("show-login").addEventListener("click", () => toggleAuthPanel("login"));
+document.getElementById("show-recovery").addEventListener("click", () => toggleAuthPanel("recovery"));
+document.getElementById("recovery-back").addEventListener("click", () => toggleAuthPanel("login"));
+
+loginForm.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  loginError.textContent = "";
+  const button = loginForm.querySelector("button[type=submit]");
+  button.disabled = true;
+  button.textContent = "Ingresando…";
+  const values = new FormData(loginForm);
+  try {
+    await signInWithEmailAndPassword(auth, String(values.get("email")).trim().toLowerCase(), String(values.get("password")));
+    loginForm.reset();
+  } catch (error) {
+    const messages = {
+      "auth/invalid-credential": "Correo o contraseña incorrectos.",
+      "auth/user-not-found": "No encontramos una cuenta con ese correo.",
+      "auth/wrong-password": "La contraseña no es correcta.",
+      "auth/too-many-requests": "Demasiados intentos. Espera un momento y vuelve a probar.",
+      "auth/network-request-failed": "No hay conexión. Revisa tu red e inténtalo otra vez."
+    };
+    loginError.textContent = messages[error?.code] || "No se pudo iniciar sesión. Verifica tus datos e inténtalo de nuevo.";
+  } finally {
+    button.disabled = false;
+    button.innerHTML = 'Ingresar <span aria-hidden="true">↗</span>';
+  }
+});
+
+registerForm.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const errorBox = document.getElementById("register-error");
+  errorBox.textContent = "";
+  const button = registerForm.querySelector("button[type=submit]");
+  const values = new FormData(registerForm);
+  const name = String(values.get("name") || "").trim();
+  const localPart = String(values.get("localPart") || "").trim().toLowerCase();
+  const password = String(values.get("password") || "");
+  const confirmation = String(values.get("confirm") || "");
+  if (!/^[a-z0-9._-]{1,64}$/.test(localPart) || localPart.startsWith(".") || localPart.endsWith(".") || localPart.includes("..")) {
+    errorBox.textContent = "Usa solo letras, números, punto, guion o guion bajo antes del dominio.";
+    return;
+  }
+  if (name.length < 2 || name.length > 80) {
+    errorBox.textContent = "Ingresa tu nombre completo.";
+    return;
+  }
+  if (password.length < 8 || password !== confirmation) {
+    errorBox.textContent = password !== confirmation ? "Las contraseñas no coinciden." : "La contraseña debe tener al menos 8 caracteres.";
+    return;
+  }
+  button.disabled = true;
+  button.textContent = "Enviando…";
+  try {
+    const email = localPart + EMPLOYEE_DOMAIN;
+    const credential = await createUserWithEmailAndPassword(auth, email, password);
+    await updateProfile(credential.user, { displayName: name });
+    await setDoc(doc(db, "userAccess", credential.user.uid),
+      { uid: credential.user.uid, email, name, status: "pending", createdAt: serverTimestamp(), updatedAt: serverTimestamp() }
+    );
+    registerForm.reset();
+    showToast("Solicitud enviada. Espera la aprobación del administrador.");
+  } catch (error) {
+    const messages = {
+      "auth/email-already-in-use": "Este correo ya tiene una cuenta. Intenta ingresar.",
+      "auth/weak-password": "La contraseña debe tener al menos 8 caracteres.",
+      "auth/invalid-email": "El usuario de correo no es válido.",
+      "auth/network-request-failed": "No hay conexión. Vuelve a intentarlo."
+    };
+    errorBox.textContent = messages[error?.code] || (error?.code === "permission-denied"
+      ? "No se pudo crear la solicitud. Contacta al administrador."
+      : "No se pudo crear la cuenta. Revisa los datos e inténtalo de nuevo.");
+  } finally {
+    button.disabled = false;
+    button.innerHTML = 'Enviar solicitud <span aria-hidden="true">↗</span>';
+  }
+});
+
+document.getElementById("request-access").addEventListener("click", async () => {
+  if (!currentUser) return;
+  try {
+    await setDoc(doc(db, "userAccess", currentUser.uid), {
+      uid: currentUser.uid,
+      email: currentUser.email || "",
+      name: currentUser.displayName || (currentUser.email || "Usuario").split("@")[0],
+      status: "pending",
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp()
+    });
+    showToast("Solicitud enviada para aprobación.");
+  } catch (error) {
+    console.error("No se pudo solicitar acceso", error);
+    showToast("No se pudo enviar la solicitud. Usa una cuenta @favimaravance.com.", true);
+  }
+});
+
+recoveryForm.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const errorBox = document.getElementById("recovery-error");
+  errorBox.textContent = "";
+  const email = String(new FormData(recoveryForm).get("email") || "").trim().toLowerCase();
+  if (!email.endsWith(EMPLOYEE_DOMAIN) || !/^[^\s@]+@favimaravance\.com$/.test(email)) {
+    errorBox.textContent = "Ingresa un correo @favimaravance.com.";
+    return;
+  }
+  const button = recoveryForm.querySelector("button[type=submit]");
+  button.disabled = true;
+  button.textContent = "Enviando…";
+  try {
+    const requestPasswordRecovery = httpsCallable(functions, "requestPasswordRecovery");
+    const result = await requestPasswordRecovery({ email });
+    recoveryForm.reset();
+    errorBox.textContent = result.data?.message || "Solicitud registrada. El administrador revisará el acceso.";
+    errorBox.classList.add("success-message");
+  } catch (error) {
+    // The same response avoids disclosing whether an email has an account or a previous request.
+    errorBox.textContent = error?.code === "functions/not-found"
+      ? "La recuperación segura aún no está habilitada en el servidor. Contacta al administrador."
+      : "Si el correo corresponde a una cuenta, el administrador revisará la solicitud.";
+    errorBox.classList.add("success-message");
+    console.warn("La solicitud de recuperación no se pudo escribir", error?.code || error);
+  } finally {
+    button.disabled = false;
+    button.innerHTML = 'Enviar solicitud <span aria-hidden="true">↗</span>';
+  }
+});
+
+passwordChangeForm.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const errorBox = document.getElementById("password-change-error");
+  errorBox.textContent = "";
+  const newPassword = document.getElementById("new-password").value;
+  const confirmation = document.getElementById("new-password-confirm").value;
+  const button = passwordChangeForm.querySelector("button[type=submit]");
+  if (newPassword.length < 8 || newPassword !== confirmation) {
+    errorBox.textContent = newPassword !== confirmation ? "Las contraseñas no coinciden." : "Usa al menos 8 caracteres.";
+    return;
+  }
+  button.disabled = true;
+  button.textContent = "Actualizando…";
+  try {
+    const completeTemporaryPasswordChange = httpsCallable(functions, "completeTemporaryPasswordChange");
+    await completeTemporaryPasswordChange({ newPassword });
+    passwordChangeForm.reset();
+    showToast("Contraseña actualizada.");
+  } catch (error) {
+    console.error("No se pudo cambiar la contraseña", error);
+    errorBox.textContent = error?.code === "auth/weak-password"
+      ? "La nueva contraseña no cumple los requisitos."
+      : "No se pudo guardar. Vuelve a iniciar sesión e inténtalo otra vez.";
+  } finally {
+    button.disabled = false;
+    button.innerHTML = 'Guardar nueva contraseña <span aria-hidden="true">↗</span>';
+  }
+});
 
 function periodRecords() {
   const mode = document.getElementById("period-filter").value;
@@ -246,20 +391,18 @@ function periodRecords() {
   if (mode === "month") return records.filter((item) => String(item.date).slice(0, 7) === today.slice(0, 7));
   const start = new Date(today + "T12:00:00");
   start.setDate(start.getDate() - 6);
-  const startDate = dateInZone(start);
-  return records.filter((item) => item.date >= startDate && item.date <= today);
+  return records.filter((item) => item.date >= dateInZone(start) && item.date <= today);
 }
 
 function renderAll() {
   const filtered = periodRecords();
   const received = filtered.reduce((sum, item) => sum + (Number(item.receivedKg) || 0), 0);
   const processed = filtered.reduce((sum, item) => sum + (Number(item.processedKg) || 0), 0);
-  const progress = received > 0 ? Math.min(100, Math.round((processed / received) * 100)) : 0;
+  const progress = received > 0 ? Math.min(100, Math.round(processed / received * 100)) : 0;
   const lots = new Set(filtered.map((item) => String(item.lot || "").trim().toLowerCase()).filter(Boolean));
   const remaining = Math.max(0, received - processed);
   const mode = document.getElementById("period-filter").value;
   const periodLabel = mode === "today" ? "hoy" : mode === "7days" ? "en 7 días" : mode === "month" ? "este mes" : "en el historial";
-
   document.getElementById("metric-received").textContent = number(received) + " kg";
   document.getElementById("metric-processed").textContent = number(processed) + " kg";
   document.getElementById("metric-progress").textContent = progress + "%";
@@ -278,35 +421,23 @@ function renderAll() {
   document.getElementById("balance-empty").hidden = received > 0;
   document.getElementById("nav-count").textContent = number(records.length);
   renderWeekChart();
-  document.getElementById("dashboard-rows").innerHTML = tableRows(filtered.slice(0, 7), false);
+  document.getElementById("dashboard-rows").innerHTML = tableRows(filtered.slice(0, 7));
   renderRecordsTable();
 }
 
-function tableRows(items, includeActions) {
-  if (!items.length) {
-    const columns = includeActions ? 8 : 7;
-    return '<tr><td class="empty-row" colspan="' + columns + '">Todavía no hay registros en este periodo.</td></tr>';
-  }
+function tableRows(items) {
+  if (!items.length) return '<tr><td class="empty-row" colspan="7">Todavía no hay registros en este periodo.</td></tr>';
   return items.map((item) => {
     const received = Number(item.receivedKg) || 0;
     const processed = Number(item.processedKg) || 0;
-    const progress = received > 0 ? Math.min(100, Math.round(processed / received * 100)) : 0;
-    const lot = escapeHtml(item.lot || "Sin lote");
-    const shift = escapeHtml(item.shift || "—");
-    const operator = escapeHtml(item.operator || "—");
-    const date = escapeHtml(dateLabel(item.date));
-    const actions = includeActions
-      ? '<td><div class="row-actions"><button class="row-action" data-action="edit" data-id="' + escapeHtml(item.id) + '" title="Editar" aria-label="Editar registro">✎</button><button class="row-action" data-action="delete" data-id="' + escapeHtml(item.id) + '" title="Eliminar" aria-label="Eliminar registro">×</button></div></td>'
-      : "";
-    return '<tr>' +
-      '<td class="lot-cell"><span class="lot-badge">L</span>' + lot + '</td>' +
-      '<td>' + date + '</td>' +
-      '<td>' + shift + '</td>' +
-      '<td>' + operator + '</td>' +
-      '<td class="weight-cell">' + number(received, 1) + ' kg</td>' +
-      '<td class="weight-cell">' + number(processed, 1) + ' kg</td>' +
-      '<td class="progress-cell"><div class="table-progress"><span class="table-progress-track"><span style="width:' + progress + '%"></span></span><small>' + progress + '%</small></div></td>' +
-      actions + '</tr>';
+    const percent = received > 0 ? Math.min(100, Math.round(processed / received * 100)) : 0;
+    const canEdit = item.createdBy === currentUser?.uid || isRootAdmin();
+    const actions = canEdit ? '<td><div class="row-actions"><button class="row-action" data-action="edit" data-id="' + escapeHtml(item.id) + '" title="Editar" aria-label="Editar registro">✎</button></div></td>' : '<td></td>';
+    return '<tr><td class="lot-cell"><span class="lot-badge">L</span>' + escapeHtml(item.lot || "Sin lote") + '</td>' +
+      '<td>' + escapeHtml(dateLabel(item.date, { day: "2-digit", month: "short" })) + '</td>' +
+      '<td>' + escapeHtml(item.shift || "—") + '</td><td>' + escapeHtml(item.operator || "—") + '</td>' +
+      '<td class="weight-cell">' + number(received, 1) + ' kg</td><td class="weight-cell">' + number(processed, 1) + ' kg</td>' +
+      '<td class="progress-cell"><div class="table-progress"><span class="table-progress-track"><span style="width:' + percent + '%"></span></span><small>' + percent + '%</small></div></td>' + actions + '</tr>';
   }).join("");
 }
 
@@ -328,61 +459,35 @@ function renderWeekChart() {
     return;
   }
   chart.innerHTML = days.map((day) => {
-    const barHeight = day.value > 0 ? Math.max(5, day.value / max * 100) : 3;
+    const height = day.value > 0 ? Math.max(5, day.value / max * 100) : 3;
     const label = new Intl.DateTimeFormat("es-EC", { timeZone: zone, weekday: "short" }).format(new Date(day.iso + "T12:00:00")).replace(".", "");
-    return '<div class="chart-day' + (day.iso === today ? " is-today" : "") + '">' +
-      '<div class="chart-column"><span class="chart-bar' + (day.iso === today ? " is-today" : "") + '" style="height:' + barHeight + '%" data-value="' + number(day.value, 1) + ' kg"></span></div>' +
-      '<span>' + escapeHtml(label.slice(0, 3)) + '</span></div>';
+    return '<div class="chart-day' + (day.iso === today ? " is-today" : "") + '"><div class="chart-column"><span class="chart-bar' + (day.iso === today ? " is-today" : "") + '" style="height:' + height + '%" data-value="' + number(day.value, 1) + ' kg"></span></div><span>' + escapeHtml(label.slice(0, 3)) + '</span></div>';
   }).join("");
 }
 
 function renderRecordsTable() {
-  const search = document.getElementById("table-search").value.trim().toLowerCase();
-  const visible = periodRecords().filter((item) => {
-    const haystack = (String(item.lot || "") + " " + String(item.operator || "")).toLowerCase();
-    return haystack.includes(search);
-  });
-  document.getElementById("records-rows").innerHTML = tableRows(visible, true);
+  if (!document.getElementById("table-search")) return;
+  const search = document.getElementById("table-search").value.trim().toLocaleLowerCase("es-EC");
+  const visible = periodRecords().filter((item) => (String(item.lot || "") + " " + String(item.operator || "")).toLocaleLowerCase("es-EC").includes(search));
+  document.getElementById("records-rows").innerHTML = tableRows(visible);
   document.getElementById("record-count").textContent = visible.length + (visible.length === 1 ? " registro" : " registros");
-}
-
-function renderNominaTable() {
-  const search = document.getElementById("employee-search").value.trim().toLocaleLowerCase("es-EC");
-  const visible = employees.filter((item) => (String(item.nombre || "") + " " + String(item.cedula || "")).toLocaleLowerCase("es-EC").includes(search));
-  const tbody = document.getElementById("nomina-rows");
-  if (!employees.length) {
-    tbody.innerHTML = '<tr><td class="empty-row" colspan="3">Importa el CSV o agrega la primera persona.</td></tr>';
-  } else if (!visible.length) {
-    tbody.innerHTML = '<tr><td class="empty-row" colspan="3">No se encontraron personas.</td></tr>';
-  } else {
-    tbody.innerHTML = visible.map((item) =>
-      '<tr>' +
-        '<td class="employee-name-cell">' + escapeHtml(item.nombre) + '</td>' +
-        '<td class="employee-cedula-cell">' + escapeHtml(item.cedula) + '</td>' +
-        '<td><div class="row-actions">' +
-          '<button class="row-action" data-employee-action="edit" data-id="' + escapeHtml(item.id) + '" title="Editar" aria-label="Editar persona">✎</button>' +
-          '<button class="row-action" data-employee-action="delete" data-id="' + escapeHtml(item.id) + '" title="Eliminar" aria-label="Eliminar persona">×</button>' +
-        '</div></td>' +
-      '</tr>'
-    ).join("");
-  }
-  const count = visible.length;
-  document.getElementById("employee-record-count").textContent = count + (count === 1 ? " persona" : " personas");
 }
 
 document.getElementById("period-filter").addEventListener("change", renderAll);
 document.getElementById("table-search").addEventListener("input", renderRecordsTable);
-document.getElementById("employee-search").addEventListener("input", renderNominaTable);
 
 function setView(name) {
-  const view = ["dashboard", "records", "nomina"].includes(name) ? name : "dashboard";
-  document.getElementById("view-dashboard").hidden = view !== "dashboard";
-  document.getElementById("view-records").hidden = view !== "records";
-  document.getElementById("view-nomina").hidden = view !== "nomina";
+  const allowed = ["dashboard", "records", "nomina", "weighings", "admin"];
+  const view = allowed.includes(name) && (name !== "admin" || isRootAdmin()) ? name : "dashboard";
+  for (const key of allowed) {
+    const section = document.getElementById("view-" + key);
+    if (section) section.hidden = key !== view;
+  }
   document.querySelectorAll(".nav-link").forEach((button) => button.classList.toggle("active", button.dataset.view === view));
-  document.getElementById("breadcrumb-current").textContent = { dashboard: "Resumen", records: "Registros", nomina: "NOMINA" }[view];
+  const labels = { dashboard: "Resumen", records: "Registros", nomina: "NOMINA", weighings: "Pesadas", admin: "Administración" };
+  document.getElementById("breadcrumb-current").textContent = labels[view];
+  document.dispatchEvent(new CustomEvent("fabimar:view", { detail: { view } }));
   if (view === "records") renderRecordsTable();
-  if (view === "nomina") renderNominaTable();
 }
 
 document.querySelectorAll(".nav-link").forEach((button) => button.addEventListener("click", () => setView(button.dataset.view)));
@@ -402,237 +507,64 @@ function openRecordDialog(item = null) {
   document.getElementById("record-processed").value = item?.processedKg ?? "";
   document.getElementById("record-note").value = item?.note || "";
   recordDialog.showModal();
-  document.getElementById("record-lot").focus();
 }
 
 document.querySelectorAll("[data-new-record]").forEach((button) => button.addEventListener("click", () => openRecordDialog()));
 document.getElementById("close-dialog").addEventListener("click", () => recordDialog.close());
 document.getElementById("cancel-dialog").addEventListener("click", () => recordDialog.close());
-recordDialog.addEventListener("click", (event) => {
-  if (event.target === recordDialog) recordDialog.close();
-});
+recordDialog.addEventListener("click", (event) => { if (event.target === recordDialog) recordDialog.close(); });
 
 recordForm.addEventListener("submit", async (event) => {
   event.preventDefault();
   recordError.textContent = "";
-  const form = new FormData(recordForm);
-  const receivedKg = Number(form.get("receivedKg"));
-  const processedKg = Number(form.get("processedKg"));
-  if (!Number.isFinite(receivedKg) || receivedKg <= 0 || !Number.isFinite(processedKg) || processedKg < 0) {
-    recordError.textContent = "Ingresa pesos válidos para continuar.";
-    return;
-  }
-  if (processedKg > receivedKg) {
-    recordError.textContent = "Los kg descabezados no pueden superar los kg recibidos.";
+  const values = new FormData(recordForm);
+  const receivedKg = Number(values.get("receivedKg"));
+  const processedKg = Number(values.get("processedKg"));
+  if (!(receivedKg > 0) || processedKg < 0 || processedKg > receivedKg) {
+    recordError.textContent = "Revisa los pesos. El peso descabezado no puede superar lo recibido.";
     return;
   }
   const payload = {
-    lot: String(form.get("lot")).trim(),
-    date: String(form.get("date")),
-    shift: String(form.get("shift")),
-    operator: String(form.get("operator")).trim(),
-    receivedKg,
-    processedKg,
-    note: String(form.get("note") || "").trim()
+    lot: String(values.get("lot")).trim(), date: String(values.get("date")), shift: String(values.get("shift")),
+    operator: String(values.get("operator")).trim(), receivedKg, processedKg, note: String(values.get("note") || "").trim()
   };
-  const saveButton = document.getElementById("save-record");
-  saveButton.disabled = true;
+  const button = document.getElementById("save-record");
+  button.disabled = true;
   try {
     if (editId) {
       await updateDoc(doc(db, "registros", editId), { ...payload, updatedAt: serverTimestamp() });
       showToast("Registro actualizado.");
     } else {
-      await addDoc(collection(db, "registros"), {
-        ...payload,
-        createdBy: currentUser.uid,
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp()
-      });
+      await addDoc(collection(db, "registros"), { ...payload, createdBy: currentUser.uid, createdAt: serverTimestamp(), updatedAt: serverTimestamp() });
       showToast("Registro guardado.");
     }
     recordDialog.close();
   } catch (error) {
     console.error("No se pudo guardar el registro", error);
-    recordError.textContent = "No se pudo guardar. Revisa tu conexión e inténtalo otra vez.";
+    recordError.textContent = "No se pudo guardar. Comprueba el acceso y vuelve a intentarlo.";
   } finally {
-    saveButton.disabled = false;
+    button.disabled = false;
   }
 });
 
-document.getElementById("records-rows").addEventListener("click", async (event) => {
-  const button = event.target.closest("[data-action]");
-  if (!button) return;
-  const item = records.find((record) => record.id === button.dataset.id);
-  if (!item) return;
-  if (button.dataset.action === "edit") {
-    openRecordDialog(item);
-    return;
-  }
-  if (button.dataset.action === "delete" && window.confirm("¿Eliminar el registro del lote " + item.lot + "?")) {
-    try {
-      await deleteDoc(doc(db, "registros", item.id));
-      showToast("Registro eliminado.");
-    } catch (error) {
-      console.error("No se pudo eliminar el registro", error);
-      showToast("No se pudo eliminar el registro.", true);
-    }
-  }
-});
-
-function openEmployeeDialog(employee = null) {
-  employeeEditId = employee?.id || null;
-  employeeForm.reset();
-  employeeError.textContent = "";
-  document.getElementById("employee-dialog-title").textContent = employeeEditId ? "Editar persona" : "Nueva persona";
-  document.getElementById("save-employee").innerHTML = employeeEditId ? "Guardar cambios <span>↗</span>" : "Guardar persona <span>↗</span>";
-  document.getElementById("employee-name").value = employee?.nombre || "";
-  document.getElementById("employee-cedula").value = employee?.cedula || "";
-  employeeDialog.showModal();
-  document.getElementById("employee-name").focus();
-}
-
-document.getElementById("new-employee").addEventListener("click", () => openEmployeeDialog());
-document.getElementById("close-employee-dialog").addEventListener("click", () => employeeDialog.close());
-document.getElementById("cancel-employee-dialog").addEventListener("click", () => employeeDialog.close());
-employeeDialog.addEventListener("click", (event) => {
-  if (event.target === employeeDialog) employeeDialog.close();
-});
-
-employeeForm.addEventListener("submit", async (event) => {
-  event.preventDefault();
-  employeeError.textContent = "";
-  const form = new FormData(employeeForm);
-  const nombre = String(form.get("nombre") || "").trim();
-  const cedula = String(form.get("cedula") || "").trim();
-  if (!nombre || nombre.length > 100 || !/^[0-9]{1,20}$/.test(cedula)) {
-    employeeError.textContent = "Ingresa un nombre y una cédula numérica válida.";
-    return;
-  }
-  const saveButton = document.getElementById("save-employee");
-  saveButton.disabled = true;
-  try {
-    if (employeeEditId) {
-      await updateDoc(doc(db, "nomina", employeeEditId), { nombre, cedula, updatedAt: serverTimestamp() });
-      showToast("Persona actualizada.");
-    } else {
-      await addDoc(collection(db, "nomina"), {
-        nombre,
-        cedula,
-        createdBy: currentUser.uid,
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp()
-      });
-      showToast("Persona agregada.");
-    }
-    employeeDialog.close();
-  } catch (error) {
-    console.error("No se pudo guardar la persona", error);
-    employeeError.textContent = "No se pudo guardar. Comprueba el acceso y vuelve a intentarlo.";
-  } finally {
-    saveButton.disabled = false;
-  }
-});
-
-document.getElementById("nomina-rows").addEventListener("click", async (event) => {
-  const button = event.target.closest("[data-employee-action]");
-  if (!button) return;
-  const employee = employees.find((item) => item.id === button.dataset.id);
-  if (!employee) return;
-  if (button.dataset.employeeAction === "edit") {
-    openEmployeeDialog(employee);
-    return;
-  }
-  if (button.dataset.employeeAction === "delete" && window.confirm("¿Eliminar a " + employee.nombre + " de NOMINA?")) {
-    try {
-      await deleteDoc(doc(db, "nomina", employee.id));
-      showToast("Persona eliminada.");
-    } catch (error) {
-      console.error("No se pudo eliminar la persona", error);
-      showToast("No se pudo eliminar la persona.", true);
-    }
-  }
-});
-
-const employeeCsvInput = document.getElementById("employee-csv-input");
-const importEmployeesButton = document.getElementById("import-employees");
-importEmployeesButton.addEventListener("click", () => employeeCsvInput.click());
-employeeCsvInput.addEventListener("change", async () => {
-  const file = employeeCsvInput.files?.[0];
-  if (!file) return;
-  importEmployeesButton.disabled = true;
-  try {
-    if (file.size > 2_000_000) throw new Error("El CSV supera el tamaño máximo de 2 MB.");
-    const bytes = new Uint8Array(await file.arrayBuffer());
-    let text;
-    try {
-      text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
-    } catch {
-      text = new TextDecoder("windows-1252").decode(bytes);
-    }
-    const imported = parseEmployeeCsv(text);
-    const existingSnapshot = await getDocs(collection(db, "nomina"));
-    const existingCounts = new Map();
-    existingSnapshot.forEach((item) => {
-      const key = employeeKey(item.data());
-      existingCounts.set(key, (existingCounts.get(key) || 0) + 1);
-    });
-    const seenCounts = new Map();
-    const pending = [];
-    imported.forEach((item) => {
-      const key = employeeKey(item);
-      const seen = (seenCounts.get(key) || 0) + 1;
-      seenCounts.set(key, seen);
-      if (seen > (existingCounts.get(key) || 0)) pending.push(item);
-    });
-    if (!pending.length) {
-      showToast("Todas las filas del archivo ya están registradas.");
-      return;
-    }
-    if (pending.length > 450) throw new Error("El archivo supera 450 personas; divídelo antes de importar.");
-    const idCounts = new Map();
-    imported.forEach((item) => idCounts.set(item.cedula, (idCounts.get(item.cedula) || 0) + 1));
-    const repeatedIds = [...idCounts.values()].filter((count) => count > 1).length;
-    const repeatedNote = repeatedIds ? " Se conservarán las cédulas repetidas." : "";
-    const skipped = imported.length - pending.length;
-    const skippedNote = skipped ? " Se omitirán " + skipped + " filas ya registradas." : "";
-    if (!window.confirm("Se agregarán " + pending.length + " personas a NOMINA." + repeatedNote + skippedNote + " ¿Continuar?")) return;
-    if (!currentUser) throw new Error("Inicia sesión para importar el archivo.");
-    const batch = writeBatch(db);
-    pending.forEach((item) => {
-      const reference = doc(collection(db, "nomina"));
-      batch.set(reference, {
-        ...item,
-        createdBy: currentUser.uid,
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp()
-      });
-    });
-    await batch.commit();
-    showToast("Se importaron " + pending.length + " personas.");
-  } catch (error) {
-    console.error("No se pudo importar el CSV", error);
-    showToast(error instanceof Error ? error.message : "No se pudo importar el archivo. Revisa el acceso e inténtalo otra vez.", true);
-  } finally {
-    employeeCsvInput.value = "";
-    importEmployeesButton.disabled = false;
-  }
+document.getElementById("records-rows").addEventListener("click", (event) => {
+  const button = event.target.closest('[data-action="edit"]');
+  const item = records.find((record) => record.id === button?.dataset.id);
+  if (item) openRecordDialog(item);
 });
 
 document.getElementById("export-csv").addEventListener("click", () => {
   const rows = periodRecords();
-  if (!rows.length) {
-    showToast("No hay registros para exportar.", true);
-    return;
-  }
+  if (!rows.length) return showToast("No hay registros para exportar.", true);
   const columns = ["Lote", "Fecha", "Turno", "Responsable", "Kg recibidos", "Kg descabezados", "Nota"];
-  const values = rows.map((item) => [item.lot, item.date, item.shift, item.operator, item.receivedKg, item.processedKg, item.note || ""]);
-  const csv = [columns, ...values].map((row) => row.map((value) => '"' + String(value ?? "").replace(/"/g, '""') + '"').join(",")).join("\r\n");
-  const blob = new Blob(["\uFEFF" + csv], { type: "text/csv;charset=utf-8" });
-  const url = URL.createObjectURL(blob);
+  const csv = [columns, ...rows.map((item) => [item.lot, item.date, item.shift, item.operator, item.receivedKg, item.processedKg, item.note || ""])]
+    .map((row) => row.map((value) => '"' + String(value ?? "").replace(/"/g, '""') + '"').join(",")).join("\r\n");
+  const url = URL.createObjectURL(new Blob(["\uFEFF" + csv], { type: "text/csv;charset=utf-8" }));
   const anchor = document.createElement("a");
   anchor.href = url;
   anchor.download = "avance-descabezado-" + dateInZone() + ".csv";
   anchor.click();
   URL.revokeObjectURL(url);
 });
+
 

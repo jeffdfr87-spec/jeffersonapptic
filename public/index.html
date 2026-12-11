@@ -10,8 +10,8 @@
     <link rel="icon" type="image/png" sizes="16x16" href="/assets/favicon-16.png">
     <link rel="apple-touch-icon" href="/assets/apple-touch-icon.png">
     <link rel="manifest" href="/manifest.webmanifest">
-    <link rel="stylesheet" href="./styles.css?v=fabimar-brand-20261210">
-    <script type="module" src="./app.js?v=nomina-20261211"></script>
+    <link rel="stylesheet" href="./styles.css?v=fabimar-brand-20261211">
+    <script type="module" src="./app.js?v=access-flow-20261211"></script>
   </head>
   <body>
     <main id="auth-view" class="auth-screen">
@@ -22,14 +22,38 @@
         </a>
         <div class="auth-kicker"><span class="live-dot"></span> SISTEMA OPERATIVO</div>
         <h1>Avance de<br><em>descabezado</em></h1>
-        <p class="auth-intro">Ingresa para consultar la producción y registrar el avance de cada lote.</p>
+        <p class="auth-intro">Ingresa para registrar el avance de cada jornada de descabezado.</p>
         <form id="login-form" class="login-form">
           <label for="login-email">Correo electrónico</label>
-          <input id="login-email" name="email" type="email" autocomplete="username" placeholder="nombre@empresa.com" required>
+          <input id="login-email" name="email" type="email" autocomplete="username" placeholder="usuario@favimaravance.com" required>
           <label for="login-password">Contraseña</label>
           <input id="login-password" name="password" type="password" autocomplete="current-password" placeholder="••••••••••" required>
           <p id="login-error" class="form-error" role="alert" aria-live="polite"></p>
           <button class="button button-primary login-button" type="submit">Ingresar <span aria-hidden="true">↗</span></button>
+        </form>
+        <button id="show-register" class="auth-switch" type="button">Solicitar acceso</button>
+        <button id="show-recovery" class="auth-switch" type="button">¿Olvidaste tu contraseña?</button>
+        <form id="register-form" class="login-form register-form" hidden>
+          <label for="register-name">Nombre</label>
+          <input id="register-name" name="name" type="text" maxlength="80" autocomplete="name" required>
+          <label for="register-local">Correo de usuario</label>
+          <div class="email-domain-input"><input id="register-local" name="localPart" type="text" maxlength="64" placeholder="nombre.apellido" autocomplete="username" required><span>@favimaravance.com</span></div>
+          <label for="register-password">Contraseña</label>
+          <input id="register-password" name="password" type="password" minlength="8" autocomplete="new-password" required>
+          <label for="register-confirm">Confirmar contraseña</label>
+          <input id="register-confirm" name="confirm" type="password" minlength="8" autocomplete="new-password" required>
+          <p class="auth-note">No se requiere verificar el correo. El acceso se habilita cuando el administrador aprueba la solicitud.</p>
+          <p id="register-error" class="form-error" role="alert" aria-live="polite"></p>
+          <button class="button button-primary login-button" type="submit">Enviar solicitud <span aria-hidden="true">↗</span></button>
+          <button id="show-login" class="auth-switch" type="button">Volver a ingresar</button>
+        </form>
+        <form id="recovery-form" class="login-form register-form" hidden>
+          <label for="recovery-email">Correo de usuario</label>
+          <input id="recovery-email" name="email" type="email" placeholder="usuario@favimaravance.com" autocomplete="username" required>
+          <p class="auth-note">La solicitud se enviará al administrador. Si se aprueba, recibirás una contraseña temporal para iniciar sesión y cambiarla.</p>
+          <p id="recovery-error" class="form-error" role="alert" aria-live="polite"></p>
+          <button class="button button-primary login-button" type="submit">Enviar solicitud <span aria-hidden="true">↗</span></button>
+          <button id="recovery-back" class="auth-switch" type="button">Volver a ingresar</button>
         </form>
         <div class="auth-foot"><span class="lock-icon">⌑</span> Acceso exclusivo para personal autorizado</div>
       </div>
@@ -40,6 +64,22 @@
         <div class="art-caption"><span>01 / OPERACIÓN</span><p>Precisión en cada<br>etapa del proceso.</p></div>
         <img class="art-logo" src="/assets/fabimar-logo.webp" alt="" aria-hidden="true" width="360" height="360">
       </div>
+    </main>
+
+    <main id="password-change-view" class="auth-screen access-screen" hidden>
+      <div class="auth-card"><a class="brand brand-auth" href="#" aria-label="Fabimar"><span class="brand-mark"><img class="brand-logo" src="/assets/fabimar-logo.webp" alt=""></span><span class="brand-copy"><strong>fabimar</strong><small>CONTROL DE PLANTA</small></span></a><div class="auth-kicker"><span class="live-dot"></span> PRIMER INGRESO</div><h1>Cambia tu<br><em>contraseña</em></h1><p class="auth-intro">Tu acceso temporal requiere una nueva contraseña antes de continuar.</p><form id="password-change-form" class="login-form"><label for="new-password">Nueva contraseña</label><input id="new-password" type="password" minlength="8" autocomplete="new-password" required><label for="new-password-confirm">Confirmar contraseña</label><input id="new-password-confirm" type="password" minlength="8" autocomplete="new-password" required><p id="password-change-error" class="form-error" role="alert" aria-live="polite"></p><button class="button button-primary login-button" type="submit">Guardar nueva contraseña <span aria-hidden="true">↗</span></button></form><button id="password-change-sign-out" class="auth-switch" type="button">Cerrar sesión</button></div><div class="auth-art" aria-hidden="true"><div class="art-grid"></div><div class="art-caption"><span>01 / OPERACIÓN</span><p>Precisión en cada<br>etapa del proceso.</p></div><img class="art-logo" src="/assets/fabimar-logo.webp" alt="" width="360" height="360"></div>
+    </main>
+
+    <main id="access-view" class="auth-screen access-screen" hidden>
+      <div class="auth-card">
+        <a class="brand brand-auth" href="#" aria-label="Fabimar"><span class="brand-mark"><img class="brand-logo" src="/assets/fabimar-logo.webp" alt=""></span><span class="brand-copy"><strong>fabimar</strong><small>CONTROL DE PLANTA</small></span></a>
+        <div class="auth-kicker"><span class="live-dot"></span> SOLICITUD DE ACCESO</div>
+        <h1 id="access-title">Cuenta pendiente</h1>
+        <p id="access-message" class="auth-intro">Tu cuenta está pendiente de aprobación.</p>
+        <button id="request-access" class="button button-primary login-button" type="button" hidden>Enviar solicitud de acceso</button>
+        <button id="access-sign-out" class="button button-secondary login-button" type="button">Cerrar sesión</button>
+      </div>
+      <div class="auth-art" aria-hidden="true"><div class="art-grid"></div><div class="art-caption"><span>01 / OPERACIÓN</span><p>Precisión en cada<br>etapa del proceso.</p></div><img class="art-logo" src="/assets/fabimar-logo.webp" alt="" width="360" height="360"></div>
     </main>
 
     <div id="app-view" class="app-layout" hidden>
@@ -53,6 +93,8 @@
           <button class="nav-link active" data-view="dashboard" type="button"><span class="nav-icon">▦</span> Resumen</button>
           <button class="nav-link" data-view="records" type="button"><span class="nav-icon">☷</span> Registros <span id="nav-count" class="nav-count">0</span></button>
           <button class="nav-link" data-view="nomina" type="button"><span class="nav-icon">♙</span> NOMINA <span id="nomina-count" class="nav-count">0</span></button>
+          <button class="nav-link" data-view="weighings" type="button"><span class="nav-icon">⚖</span> Pesadas</button>
+          <button id="admin-nav" class="nav-link" data-view="admin" type="button" hidden><span class="nav-icon">⚙</span> Administración <span id="pending-count" class="nav-count">0</span></button>
         </nav>
         <div class="sidebar-bottom">
           <div class="plant-card">
@@ -76,6 +118,12 @@
             </div>
           </div>
         </header>
+
+        <section class="contextbar" aria-label="Contexto de trabajo">
+          <label class="select-wrap" for="company-select"><span>EMPRESA / PLANTA</span><select id="company-select"></select></label>
+          <label class="select-wrap" for="shift-select"><span>TURNO</span><select id="shift-select"><option value="Día">Día</option><option value="Noche">Noche</option></select></label>
+          <label class="select-wrap date-select-wrap" for="work-date"><span>FECHA DE TRABAJO</span><input id="work-date" type="date"></label>
+        </section>
 
         <main class="page-content">
           <section id="view-dashboard" class="page-view">
@@ -199,9 +247,10 @@
               <div>
                 <div class="eyebrow"><span class="live-dot"></span> PERSONAL DE DESCABEZADO</div>
                 <h1>Gestión de <em>NOMINA</em></h1>
-                <p>Administra las personas y sus cédulas.</p>
+                <p>Perfiles del personal y asignaciones de cada jornada.</p>
               </div>
               <div class="heading-actions employee-actions">
+                <button id="export-employees" class="button button-secondary" type="button"><span>↧</span> Exportar CSV</button>
                 <button id="import-employees" class="button button-secondary" type="button"><span>↥</span> Importar CSV</button>
                 <button id="new-employee" class="button button-primary" type="button"><span class="plus">＋</span> Nueva persona</button>
                 <input id="employee-csv-input" type="file" accept=".csv,text/csv" hidden>
@@ -217,11 +266,42 @@
               </div>
               <div class="table-scroll">
                 <table>
-                  <thead><tr><th>PERSONAL DE DESCABEZADO</th><th>CÉDULA</th><th></th></tr></thead>
+                  <thead><tr><th>NOMBRES</th><th>APELLIDOS</th><th>CÉDULA</th><th>EDAD</th><th>ESTADO</th><th></th></tr></thead>
                   <tbody id="nomina-rows"></tbody>
                 </table>
               </div>
             </section>
+          </section>
+
+          <section id="view-weighings" class="page-view" hidden>
+            <div class="page-heading records-page-heading">
+              <div><div class="eyebrow"><span class="live-dot"></span> AVANCE POR PERSONAL</div><h1>Registro de <em>pesadas</em></h1><p id="weighing-context-label">Selecciona la empresa, el turno y la fecha.</p></div>
+              <div class="heading-actions"><button id="assign-workers" class="button button-secondary" type="button">Asignar personal</button><button id="create-session" class="button button-primary" type="button"><span class="plus">＋</span> Crear pesada</button><button id="close-session" class="button button-secondary" type="button" hidden>Cerrar pesada</button></div>
+            </div>
+            <section id="session-summary" class="session-summary" hidden>
+              <div><span class="panel-kicker">PESADA ABIERTA</span><strong id="session-number">N.º —</strong><span id="session-detail"></span></div>
+              <button id="load-payroll" class="button button-secondary" type="button">Cargar nómina asignada</button>
+            </section>
+            <section id="weighing-workspace" class="weighing-workspace" hidden>
+              <section class="panel records-panel full-records-panel employee-panel">
+                <div class="records-toolbar"><div><span class="panel-kicker">PERSONAL ASIGNADO</span><h2>Buscar persona</h2></div><div class="toolbar-right"><label class="search-box"><span aria-hidden="true">⌕</span><input id="weigh-employee-search" type="search" placeholder="Nombre, apellido o cédula" aria-label="Buscar personal"></label><span id="assigned-count" class="record-count">0 personas</span></div></div>
+                <div class="table-scroll"><table><thead><tr><th>NOMBRES</th><th>APELLIDOS</th><th>CÉDULA</th><th>ACUMULADO EN ESTA PESADA</th><th></th></tr></thead><tbody id="weigh-employee-rows"></tbody></table></div>
+              </section>
+              <section class="panel records-panel full-records-panel">
+                <div class="records-toolbar"><div><span class="panel-kicker">MOVIMIENTOS DE LA PESADA</span><h2>Detalle de pesajes</h2></div><span id="weighing-entry-count" class="record-count">0 pesajes</span></div>
+                <div class="table-scroll"><table><thead><tr><th>PERSONA</th><th>HORA</th><th>GAVETAS</th><th>PESO BALANZA</th><th>TARA</th><th>NETO</th></tr></thead><tbody id="weighing-entry-rows"></tbody></table></div>
+              </section>
+            </section>
+            <section class="panel records-panel full-records-panel">
+              <div class="records-toolbar"><div><span class="panel-kicker">HISTORIAL</span><h2>Pesadas anteriores</h2></div><span id="session-count" class="record-count">0 sesiones</span></div>
+              <div class="table-scroll"><table><thead><tr><th>NÚMERO</th><th>FECHA</th><th>TURNO</th><th>EMPRESA</th><th>ESTADO</th><th>LIBRAS NETAS</th><th></th></tr></thead><tbody id="session-history-rows"></tbody></table></div>
+            </section>
+          </section>
+
+          <section id="view-admin" class="page-view" hidden>
+            <div class="page-heading records-page-heading"><div><div class="eyebrow"><span class="live-dot"></span> CONTROL DE ACCESO</div><h1>Administración de <em>usuarios</em></h1><p>Aprueba, rechaza o suspende el acceso a la app.</p></div></div>
+            <section class="panel records-panel full-records-panel"><div class="records-toolbar"><div><span class="panel-kicker">SOLICITUDES Y CUENTAS</span><h2>Usuarios</h2></div><div class="toolbar-right"><label class="select-wrap" for="user-status-filter"><span>ESTADO</span><select id="user-status-filter"><option value="all">Todos</option><option value="pending">Pendientes</option><option value="approved">Aprobados</option><option value="rejected">Rechazados</option><option value="suspended">Suspendidos</option><option value="deleted">Dados de baja</option></select></label><span id="user-count" class="record-count">0 usuarios</span></div></div><div class="table-scroll"><table><thead><tr><th>NOMBRE</th><th>CORREO</th><th>FECHA DE SOLICITUD</th><th>ROL</th><th>ESTADO</th><th>ACCIONES</th></tr></thead><tbody id="user-access-rows"></tbody></table></div></section>
+            <section class="panel records-panel full-records-panel"><div class="records-toolbar"><div><span class="panel-kicker">RECUPERACIÓN DE CUENTA</span><h2>Solicitudes de contraseña</h2></div><span id="recovery-count" class="record-count">0 solicitudes</span></div><div class="table-scroll"><table><thead><tr><th>CORREO</th><th>FECHA DE SOLICITUD</th><th>ESTADO</th><th>ACCIÓN</th></tr></thead><tbody id="password-reset-rows"></tbody></table></div></section>
           </section>
           <footer class="page-footer"><span>FABIMAR · CONTROL DE DESCABEZADO</span><span>Datos actualizados en tiempo real</span></footer>
         </main>
@@ -251,16 +331,77 @@
     <dialog id="employee-dialog" class="record-dialog employee-dialog">
       <form id="employee-form" method="dialog">
         <div class="dialog-head">
-          <div><span class="panel-kicker">NÓMINA</span><h2 id="employee-dialog-title">Nueva persona</h2></div>
+          <div><span class="panel-kicker">PERFIL DE PERSONAL</span><h2 id="employee-dialog-title">Nueva persona</h2></div>
           <button id="close-employee-dialog" class="close-button" type="button" aria-label="Cerrar">×</button>
         </div>
-        <div class="employee-form-fields">
-          <div class="field"><label for="employee-name">Personal de descabezado</label><input id="employee-name" name="nombre" maxlength="100" autocomplete="name" required></div>
+        <div class="profile-photo-editor">
+          <img id="employee-photo-preview" class="profile-photo" src="/assets/fabimar-logo.webp" alt="Vista previa de foto">
+          <div><strong>Foto de la persona</strong><small>Opcional · se guarda en Firestore</small><div class="photo-actions"><button id="capture-employee-photo" class="button button-secondary" type="button">Tomar / elegir foto</button><button id="remove-employee-photo" class="text-button" type="button" hidden>Quitar foto</button></div></div>
+          <input id="employee-photo-input" type="file" accept="image/*" capture="environment" hidden>
+        </div>
+        <div class="form-grid employee-profile-grid">
+          <div class="field"><label for="employee-nombres">Nombres</label><input id="employee-nombres" name="nombres" maxlength="100" autocomplete="given-name" required></div>
+          <div class="field"><label for="employee-apellidos">Apellidos</label><input id="employee-apellidos" name="apellidos" maxlength="100" autocomplete="family-name" required></div>
           <div class="field"><label for="employee-cedula">Cédula</label><input id="employee-cedula" name="cedula" type="text" inputmode="numeric" maxlength="20" pattern="[0-9]{1,20}" autocomplete="off" required></div>
+          <div class="field"><label for="employee-phone">Teléfono</label><input id="employee-phone" name="telefono" maxlength="30" inputmode="tel" autocomplete="tel"></div>
+          <div class="field field-wide"><label for="employee-address">Dirección</label><input id="employee-address" name="direccion" maxlength="250" autocomplete="street-address"></div>
+          <div class="field"><label for="employee-nationality">Nacionalidad</label><input id="employee-nationality" name="nacionalidad" maxlength="80"></div>
+          <div class="field"><label for="employee-age">Edad</label><input id="employee-age" name="edad" type="number" min="0" max="120" step="1"></div>
+          <div class="field field-wide"><label for="employee-sex">Sexo</label><select id="employee-sex" name="sexo"><option>No especifica</option><option>Femenino</option><option>Masculino</option><option>Otro</option></select></div>
         </div>
         <p id="employee-error" class="form-error" role="alert" aria-live="polite"></p>
         <div class="dialog-actions"><button id="cancel-employee-dialog" class="button button-secondary" type="button">Cancelar</button><button id="save-employee" class="button button-primary" type="submit">Guardar persona <span>↗</span></button></div>
       </form>
+    </dialog>
+
+    <dialog id="company-dialog" class="record-dialog compact-dialog">
+      <form id="company-form" method="dialog">
+        <div class="dialog-head"><div><span class="panel-kicker">NUEVA PLANTA</span><h2>Crear empresa</h2></div><button id="close-company-dialog" class="close-button" type="button" aria-label="Cerrar">×</button></div>
+        <div class="field company-name-field"><label for="company-name">Nombre de la empresa</label><input id="company-name" maxlength="100" required></div>
+        <p id="company-error" class="form-error" role="alert" aria-live="polite"></p>
+        <div class="dialog-actions"><button id="cancel-company-dialog" class="button button-secondary" type="button">Cancelar</button><button id="save-company" class="button button-primary" type="submit">Crear empresa</button></div>
+      </form>
+    </dialog>
+
+    <dialog id="assignment-dialog" class="record-dialog wide-dialog">
+      <form id="assignment-form" method="dialog">
+        <div class="dialog-head"><div><span class="panel-kicker">ASIGNACIÓN DEL TURNO</span><h2>Personal para esta jornada</h2></div><button id="close-assignment-dialog" class="close-button" type="button" aria-label="Cerrar">×</button></div>
+        <p id="assignment-context" class="dialog-intro"></p>
+        <label class="search-box assignment-search"><span aria-hidden="true">⌕</span><input id="assignment-search" type="search" placeholder="Buscar nombre, apellido o cédula" aria-label="Buscar personal para asignar"></label>
+        <div id="assignment-list" class="assignment-list"></div>
+        <p id="assignment-error" class="form-error" role="alert" aria-live="polite"></p>
+        <div class="dialog-actions"><button id="cancel-assignment-dialog" class="button button-secondary" type="button">Cancelar</button><button id="save-assignments" class="button button-primary" type="submit">Guardar asignación</button></div>
+      </form>
+    </dialog>
+
+    <dialog id="weigh-dialog" class="record-dialog weighing-dialog">
+      <form id="weigh-form" method="dialog">
+        <div class="dialog-head"><div><span class="panel-kicker">REGISTRO INDIVIDUAL</span><h2 id="weigh-employee-name">Persona</h2></div><button id="close-weigh-dialog" class="close-button" type="button" aria-label="Cerrar">×</button></div>
+        <div class="weigh-identity"><img id="weigh-photo" class="profile-photo" src="/assets/fabimar-logo.webp" alt=""><div><strong id="weigh-identity-name"></strong><span>Cédula <b id="weigh-cedula"></b></span><span id="weigh-company-shift"></span></div></div>
+        <div class="form-grid weigh-input-grid">
+          <div class="field"><label for="weigh-crates">Gavetas pesadas</label><input id="weigh-crates" type="number" min="1" max="20" step="1" value="1" required></div>
+          <div class="field"><label for="weigh-gross">Peso de balanza</label><div class="unit-input"><input id="weigh-gross" type="number" min="0.1" max="5000" step="0.1" placeholder="0.0" required><span>lb</span></div></div>
+        </div>
+        <div class="tare-summary"><span>Tara fija: 5 lb por gaveta</span><strong id="weigh-tare">−5 lb</strong></div>
+        <div class="net-summary"><span>LIBRAS NETAS DE ESTE PESAJE</span><strong id="weigh-net">0 lb</strong></div>
+        <div class="employee-total"><span>ACUMULADO DE ESTA PERSONA</span><strong id="weigh-cumulative">0 lb</strong></div>
+        <p id="weigh-error" class="form-error" role="alert" aria-live="polite"></p>
+        <div class="dialog-actions"><button id="cancel-weigh" class="button button-secondary" type="button">Cancelar</button><button id="save-weigh" class="button button-primary" type="submit">Guardar este pesaje</button></div>
+      </form>
+    </dialog>
+
+    <dialog id="csv-preview-dialog" class="record-dialog wide-dialog import-dialog">
+      <div class="dialog-head"><div><span class="panel-kicker">IMPORTACIÓN DE NÓMINA</span><h2>Separar nombres y apellidos</h2></div><button id="close-csv-preview" class="close-button" type="button" aria-label="Cerrar">×</button></div>
+      <p class="dialog-intro">El archivo solo trae el nombre completo y la cédula. Corrige manualmente cada fila; ningún nombre se separa automáticamente.</p>
+      <div class="table-scroll import-table-scroll"><table><thead><tr><th>NOMBRES</th><th>APELLIDOS</th><th>CÉDULA</th></tr></thead><tbody id="csv-preview-rows"></tbody></table></div>
+      <p id="csv-preview-error" class="form-error" role="alert" aria-live="polite"></p>
+      <div class="dialog-actions"><button id="cancel-csv-import" class="button button-secondary" type="button">Cancelar</button><button id="confirm-csv-import" class="button button-primary" type="button">Importar personas</button></div>
+    </dialog>
+    <dialog id="temporary-password-dialog" class="record-dialog compact-dialog">
+      <div class="dialog-head"><div><span class="panel-kicker">RESTABLECIMIENTO APROBADO</span><h2>Contraseña temporal</h2></div><button id="close-temporary-password" class="close-button" type="button" aria-label="Cerrar">×</button></div>
+      <p class="dialog-intro">Firebase ya la aplicó a la cuenta. Entrégala al usuario por un canal seguro; se le exigirá cambiarla antes de acceder a la app. Solo se muestra ahora.</p>
+      <div class="temporary-password-value"><code id="temporary-password-value"></code><button id="copy-temporary-password" class="button button-secondary" type="button">Copiar</button></div>
+      <div class="dialog-actions"><button id="cancel-temporary-password" class="button button-secondary" type="button">Cerrar</button><button id="done-temporary-password" class="button button-primary" type="button">Listo</button></div>
     </dialog>
     <div id="toast" class="toast" role="status" aria-live="polite"></div>
   </body>

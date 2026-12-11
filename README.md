@@ -1,29 +1,47 @@
-# Fabimar · Avance de descabezado
+# Fabimar · Control de avance de descabezado
 
-Aplicación web para registrar los kg recibidos y descabezados por lote, turno y responsable. El resumen se actualiza en tiempo real y permite exportar la bitácora a CSV. La pestaña NOMINA administra al personal de descabezado desde Firestore.
+Aplicación responsive para administrar personal, asignaciones por empresa, fecha y turno, y registrar pesadas de gavetas durante la jornada. Cada pesada calcula libras netas descontando 5 lb por gaveta; las sesiones se numeran automáticamente, conservan su historial y se pueden exportar a CSV.
+
+## Acceso y permisos
+
+- El registro está limitado al dominio `@favimaravance.com` y queda pendiente de aprobación.
+- La cuenta principal `jefferson@jeffersonapptic.com` aprueba o rechaza registros, aprueba o rechaza solicitudes de recuperación, asigna administradores delegados y es la única que puede suspender o dar de baja usuarios.
+- Los administradores delegados pueden consultar información de todas las empresas, pero no gestionar usuarios. Los usuarios aprobados ven sus propios registros.
+- La primera empresa disponible es Zhonglian. Las empresas, nóminas, asignaciones, pesadas y solicitudes se guardan en Firestore.
+- Las personas y las fotos no se eliminan físicamente. Las fotos se guardan en Firestore como versiones inmutables; quitar una foto la archiva.
 
 ## Firebase
 
 - Proyecto: `jeffersonapptic`
-- Web app alias: `jeffersonapptic`
-- Hosting: `https://fabimaravance.web.app`
-- Firestore Enterprise database: `fabimaravance`
-- Región: `southamerica-west1` (Santiago)
-- Colección: `registros`
-- Colección protegida de personal: `nomina` (`nombre` y `cedula` como texto)
-- Inicio de sesión: Firebase Authentication con correo y contraseña
+- Sitio: `https://fabimaravance.web.app`
+- Firestore: base `fabimaravance`, región `southamerica-west1`
+- Authentication: correo y contraseña, sin verificación de correo
+- Firebase Hosting: contenido estático dentro de `public/`
 
-El importador de NOMINA procesa el CSV dentro del navegador autenticado, conserva cédulas repetidas y evita volver a agregar filas ya cargadas. El archivo fuente y sus datos personales no se guardan en el repositorio público.
+`public/firebase-config.js` contiene configuración pública del SDK web. La seguridad de los datos depende de Authentication y de `firestore.rules`; no se deben agregar contraseñas, claves privadas ni archivos de nómina al repositorio.
 
-La configuración web está en `public/firebase-config.js`; contiene identificadores públicos del SDK. Las reglas de Firestore restringen los datos al usuario administrador configurado en `firestore.rules`. No guardes contraseñas en este repositorio.
+## Funciones del servidor
 
-## Ejecución y despliegue
+`functions/` contiene las operaciones privilegiadas para enviar solicitudes de recuperación, emitir contraseñas temporales que obligan a cambiar la contraseña al ingresar y dar de baja cuentas de Authentication conservando sus registros. Estas operaciones usan Firebase Admin SDK y no aceptan decisiones de rol provenientes del navegador.
 
-La interfaz es una SPA estática que importa el SDK modular de Firebase desde el CDN oficial. Se puede abrir desde un servidor estático local. Con Firebase CLI autenticado y el proyecto seleccionado, publica Hosting, Auth y reglas con:
+Cloud Functions requiere que el proyecto tenga el plan Blaze con una cuenta de facturación vinculada; pueden aplicarse cargos por uso. Sin esas funciones desplegadas, recuperación, contraseña temporal y baja segura de cuentas no estarán disponibles. La aprobación y el rechazo de solicitudes de acceso sí quedan protegidos por las reglas de Firestore.
+
+## Desarrollo y despliegue
+
+Sirve `public/` con un servidor HTTP local compatible con módulos ES y Firebase SDK. Con Firebase CLI autenticado, se puede publicar el frontend y las reglas:
 
 ```sh
-firebase deploy --only auth,firestore,hosting
+firebase deploy --only firestore,hosting
 ```
 
-Las reglas son un prototipo con validaciones de campos, límites de tamaño y control de administrador. Revísalas antes de agregar más usuarios o compartir ampliamente la app.
+Cuando el proyecto tenga facturación Blaze habilitada, instala las dependencias de servidor desde `functions/` y despliega las funciones:
+
+```sh
+cd functions
+npm install
+cd ..
+firebase deploy --only functions
+```
+
+Las reglas restringen las lecturas y escrituras por propietario y rol, deniegan borrados físicos y validan la forma de los datos. Revísalas y verifícalas antes de ampliar el acceso o compartir la aplicación ampliamente.
 
