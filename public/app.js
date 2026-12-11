@@ -52,6 +52,7 @@ let records = [];
 let recordUnsubscribe = null;
 let accessUnsubscribe = null;
 let workflowStop = null;
+let activeBusinessAdminMode = null;
 let editId = null;
 let toastTimer = null;
 
@@ -102,10 +103,13 @@ function stopBusinessViews() {
   if (workflowStop) workflowStop();
   if (recordUnsubscribe) recordUnsubscribe();
   workflowStop = null;
+  activeBusinessAdminMode = null;
   recordUnsubscribe = null;
   records = [];
   document.getElementById("records-rows").replaceChildren();
   document.getElementById("dashboard-rows").replaceChildren();
+  ["nomina-rows", "weigh-employee-rows", "weighing-entry-rows", "session-history-rows", "user-access-rows", "password-reset-rows", "assignment-list"]
+    .forEach((id) => document.getElementById(id)?.replaceChildren());
 }
 
 function showOnly(view) {
@@ -138,8 +142,9 @@ function showAccess(status, missing = false) {
 }
 
 function startBusinessViews(user, admin) {
-  if (workflowStop && currentUser?.uid === user.uid) return;
+  if (workflowStop && currentUser?.uid === user.uid && activeBusinessAdminMode === admin) return;
   stopBusinessViews();
+  activeBusinessAdminMode = admin;
   showOnly("app");
   const email = user.email || "Usuario";
   document.getElementById("user-name").textContent = user.displayName || email;
