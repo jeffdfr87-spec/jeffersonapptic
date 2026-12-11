@@ -70,8 +70,7 @@ service cloud.firestore {
 
     function isRootAdmin() {
       return isAuthenticated()
-        && request.auth.token.email == 'jefferson@jeffersonapptic.com'
-        && request.auth.token.email_verified == true;
+        && request.auth.token.email == 'jefferson@jeffersonapptic.com';
     }
 
     function isAdmin() {

@@ -3,8 +3,6 @@ import {
   createUserWithEmailAndPassword,
   getAuth,
   onAuthStateChanged,
-  reload,
-  sendEmailVerification,
   signInWithEmailAndPassword,
   signOut,
   updateProfile
@@ -96,7 +94,7 @@ function isAdmin(user = currentUser) {
 }
 
 function isRootAdmin(user = currentUser) {
-  return String(user?.email || "").toLowerCase() === ADMIN_EMAIL && user?.emailVerified === true;
+  return String(user?.email || "").toLowerCase() === ADMIN_EMAIL;
 }
 
 function stopBusinessViews() {
@@ -125,17 +123,12 @@ function showAccess(status, missing = false) {
   const title = document.getElementById("access-title");
   const message = document.getElementById("access-message");
   const requestButton = document.getElementById("request-access");
-  const verifyButton = document.getElementById("verify-root-email");
-  const refreshVerificationButton = document.getElementById("refresh-root-verification");
   requestButton.hidden = !missing;
-  verifyButton.hidden = status !== "verify-root";
-  refreshVerificationButton.hidden = status !== "verify-root";
   const content = {
     pending: ["Cuenta pendiente", "Tu solicitud está en revisión. El administrador aprobará o rechazará el acceso."],
     rejected: ["Acceso rechazado", "El administrador rechazó esta solicitud. Contacta al administrador si necesitas una revisión."],
     suspended: ["Cuenta suspendida", "El acceso a los datos está suspendido. Contacta al administrador."],
-    missing: ["Solicita acceso", "Esta cuenta aún no tiene una solicitud de acceso registrada."],
-    "verify-root": ["Verifica tu correo administrador", "Solo la cuenta principal requiere confirmar este correo para proteger la administración. El personal no necesita verificarlo."]
+    missing: ["Solicita acceso", "Esta cuenta aún no tiene una solicitud de acceso registrada."]
   }[status] || ["Acceso restringido", "El administrador debe habilitar esta cuenta para continuar."];
   title.textContent = content[0];
   message.textContent = content[1];
@@ -190,10 +183,6 @@ onAuthStateChanged(auth, (user) => {
     document.getElementById("admin-nav").hidden = true;
     return;
   }
-  if (String(user.email || "").toLowerCase() === ADMIN_EMAIL && user.emailVerified !== true) {
-    showAccess("verify-root");
-    return;
-  }
   if (isAdmin(user)) {
     startBusinessViews(user, true);
     return;
@@ -227,36 +216,6 @@ onAuthStateChanged(auth, (user) => {
 document.getElementById("sign-out").addEventListener("click", () => signOut(auth));
 document.getElementById("access-sign-out").addEventListener("click", () => signOut(auth));
 document.getElementById("password-change-sign-out").addEventListener("click", () => signOut(auth));
-document.getElementById("verify-root-email").addEventListener("click", async (event) => {
-  const button = event.currentTarget;
-  if (!currentUser || String(currentUser.email || "").toLowerCase() !== ADMIN_EMAIL) return;
-  button.disabled = true;
-  try {
-    await sendEmailVerification(currentUser);
-    button.textContent = "Enlace enviado";
-    showToast("Revisa el correo de la cuenta administradora.");
-  } catch (error) {
-    console.error("No se pudo enviar la verificación del administrador", error);
-    showToast("No se pudo enviar el enlace de verificación.", true);
-  } finally {
-    button.disabled = false;
-  }
-});
-document.getElementById("refresh-root-verification").addEventListener("click", async () => {
-  if (!currentUser || String(currentUser.email || "").toLowerCase() !== ADMIN_EMAIL) return;
-  try {
-    await reload(currentUser);
-    if (currentUser.emailVerified) {
-      await currentUser.getIdToken(true);
-      window.location.reload();
-    } else {
-      showToast("El correo todavía aparece sin verificar.", true);
-    }
-  } catch (error) {
-    console.error("No se pudo actualizar la verificación", error);
-    showToast("No se pudo comprobar la verificación.", true);
-  }
-});
 
 function toggleAuthPanel(panel) {
   const login = panel === "login";
