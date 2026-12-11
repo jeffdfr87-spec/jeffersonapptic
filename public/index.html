@@ -233,6 +233,19 @@
                 </table>
               </div>
             </section>
+
+            <section class="panel records-panel">
+              <div class="panel-heading records-heading">
+                <div><span class="panel-kicker">AVANCE DEL PERSONAL</span><h2>Pesadas de hoy</h2><p class="metric-note">Se actualiza automáticamente durante la jornada.</p></div>
+                <button class="text-button" data-view-link="weighings" type="button">Ver pesadas <span>→</span></button>
+              </div>
+              <div class="table-scroll">
+                <table>
+                  <thead><tr><th>NÚMERO</th><th>HORA</th><th>RESPONSABLE</th><th>ESTADO</th><th>LIBRAS NETAS</th></tr></thead>
+                  <tbody id="dashboard-weighing-rows"><tr><td class="empty-row" colspan="5">Cargando pesadas de la jornada…</td></tr></tbody>
+                </table>
+              </div>
+            </section>
           </section>
 
           <section id="view-records" class="page-view" hidden>
@@ -312,7 +325,7 @@
               </section>
             </section>
             <section class="panel records-panel full-records-panel">
-              <div class="records-toolbar"><div><span class="panel-kicker">HISTORIAL</span><h2>Pesadas anteriores</h2></div><span id="session-count" class="record-count">0 sesiones</span></div>
+              <div class="records-toolbar"><div><span class="panel-kicker">JORNADA ACTUAL</span><h2>Pesadas del día</h2></div><span id="session-count" class="record-count">0 sesiones</span></div>
               <div class="table-scroll"><table><thead><tr><th>NÚMERO</th><th>FECHA</th><th>TURNO</th><th>EMPRESA</th><th>ESTADO</th><th>LIBRAS NETAS</th><th></th></tr></thead><tbody id="session-history-rows"></tbody></table></div>
             </section>
           </section>
