@@ -52,6 +52,7 @@
         <nav class="side-nav" aria-label="Navegación principal">
           <button class="nav-link active" data-view="dashboard" type="button"><span class="nav-icon">▦</span> Resumen</button>
           <button class="nav-link" data-view="records" type="button"><span class="nav-icon">☷</span> Registros <span id="nav-count" class="nav-count">0</span></button>
+          <button class="nav-link" data-view="nomina" type="button"><span class="nav-icon">♙</span> NOMINA <span id="nomina-count" class="nav-count">0</span></button>
         </nav>
         <div class="sidebar-bottom">
           <div class="plant-card">
@@ -192,6 +193,36 @@
               </div>
             </section>
           </section>
+
+          <section id="view-nomina" class="page-view" hidden>
+            <div class="page-heading records-page-heading">
+              <div>
+                <div class="eyebrow"><span class="live-dot"></span> PERSONAL DE DESCABEZADO</div>
+                <h1>Gestión de <em>NOMINA</em></h1>
+                <p>Administra las personas y sus cédulas.</p>
+              </div>
+              <div class="heading-actions employee-actions">
+                <button id="import-employees" class="button button-secondary" type="button"><span>↥</span> Importar CSV</button>
+                <button id="new-employee" class="button button-primary" type="button"><span class="plus">＋</span> Nueva persona</button>
+                <input id="employee-csv-input" type="file" accept=".csv,text/csv" hidden>
+              </div>
+            </div>
+            <section class="panel records-panel full-records-panel employee-panel">
+              <div class="records-toolbar">
+                <div><span class="panel-kicker">EQUIPO</span><h2>Personas registradas</h2></div>
+                <div class="toolbar-right">
+                  <label class="search-box"><span aria-hidden="true">⌕</span><input id="employee-search" type="search" placeholder="Buscar nombre o cédula" aria-label="Buscar por nombre o cédula"></label>
+                  <span id="employee-record-count" class="record-count">0 personas</span>
+                </div>
+              </div>
+              <div class="table-scroll">
+                <table>
+                  <thead><tr><th>PERSONAL DE DESCABEZADO</th><th>CÉDULA</th><th></th></tr></thead>
+                  <tbody id="nomina-rows"></tbody>
+                </table>
+              </div>
+            </section>
+          </section>
           <footer class="page-footer"><span>FABIMAR · CONTROL DE DESCABEZADO</span><span>Datos actualizados en tiempo real</span></footer>
         </main>
       </div>
@@ -215,6 +246,20 @@
         </div>
         <p id="record-error" class="form-error" role="alert" aria-live="polite"></p>
         <div class="dialog-actions"><button id="cancel-dialog" class="button button-secondary" type="button">Cancelar</button><button id="save-record" class="button button-primary" type="submit">Guardar registro <span>↗</span></button></div>
+      </form>
+    </dialog>
+    <dialog id="employee-dialog" class="record-dialog employee-dialog">
+      <form id="employee-form" method="dialog">
+        <div class="dialog-head">
+          <div><span class="panel-kicker">NÓMINA</span><h2 id="employee-dialog-title">Nueva persona</h2></div>
+          <button id="close-employee-dialog" class="close-button" type="button" aria-label="Cerrar">×</button>
+        </div>
+        <div class="employee-form-fields">
+          <div class="field"><label for="employee-name">Personal de descabezado</label><input id="employee-name" name="nombre" maxlength="100" autocomplete="name" required></div>
+          <div class="field"><label for="employee-cedula">Cédula</label><input id="employee-cedula" name="cedula" type="text" inputmode="numeric" maxlength="20" pattern="[0-9]{1,20}" autocomplete="off" required></div>
+        </div>
+        <p id="employee-error" class="form-error" role="alert" aria-live="polite"></p>
+        <div class="dialog-actions"><button id="cancel-employee-dialog" class="button button-secondary" type="button">Cancelar</button><button id="save-employee" class="button button-primary" type="submit">Guardar persona <span>↗</span></button></div>
       </form>
     </dialog>
     <div id="toast" class="toast" role="status" aria-live="polite"></div>
