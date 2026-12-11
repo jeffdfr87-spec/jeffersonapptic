@@ -317,7 +317,7 @@ export function mountWorkflow({ db, user, company, companies, workContext, isAdm
     const search = document.getElementById("employee-search").value.trim().toLocaleLowerCase("es-EC");
     const visible = employees.filter((item) => {
       if (item.retirado === true) return false;
-      const haystack = `${item.nombres || ""} ${item.apellidos || ""} ${item.cedula || ""}`.toLocaleLowerCase("es-EC");
+      const haystack = `${item.nombres || ""} ${item.apellidos || ""} ${item.cedula || ""} ${item.id}`.toLocaleLowerCase("es-EC");
       return haystack.includes(search);
     });
     const tbody = document.getElementById("nomina-rows");
@@ -334,7 +334,7 @@ export function mountWorkflow({ db, user, company, companies, workContext, isAdm
               <button class="row-action" data-employee-action="remove" data-id="${escapeHtml(item.id)}">Quitar</button>
             </div>`
           : appAdmin ? `<button class="row-action" data-employee-action="edit" data-id="${escapeHtml(item.id)}">Editar</button>` : "";
-        return `<tr><td class="employee-name-cell">${escapeHtml(item.nombres)}</td><td class="employee-name-cell">${escapeHtml(item.apellidos)}${appAdmin ? `<small class="owner-note">${escapeHtml(companyName(item.companyId))}</small>` : ""}${adminOwner}</td><td class="employee-cedula-cell">${escapeHtml(item.cedula)}</td><td>${item.edad == null ? "—" : escapeHtml(item.edad)}</td><td><span class="status-pill ${item.activo === false ? "status-muted" : "status-approved"}">${item.activo === false ? "Suspendido" : "Activo"}</span></td><td>${actions}</td></tr>`;
+        return `<tr><td class="employee-name-cell">${escapeHtml(item.nombres)}<small class="owner-note">ID: ${escapeHtml(item.id)}</small></td><td class="employee-name-cell">${escapeHtml(item.apellidos)}${appAdmin ? `<small class="owner-note">${escapeHtml(companyName(item.companyId))}</small>` : ""}${adminOwner}</td><td class="employee-cedula-cell">${escapeHtml(item.cedula)}</td><td>${item.edad == null ? "—" : escapeHtml(item.edad)}</td><td><span class="status-pill ${item.activo === false ? "status-muted" : "status-approved"}">${item.activo === false ? "Suspendido" : "Activo"}</span></td><td>${actions}</td></tr>`;
       }).join("");
     }
     document.getElementById("employee-record-count").textContent = `${visible.length} ${visible.length === 1 ? "persona" : "personas"}`;
@@ -538,9 +538,17 @@ export function mountWorkflow({ db, user, company, companies, workContext, isAdm
     const search = normalizeSearch(consultationSearch.value);
     const interval = consultationGrouping.value;
     const groups = new Map();
+    const profiles = new Map(employees.map((employee) => [employee.id, employee]));
+    const matchingIds = new Set();
     for (const entry of consultationRows) {
       const name = fullName(entry);
-      if (!normalizeSearch(`${name} ${entry.apellidos || ""} ${entry.nombres || ""} ${entry.cedula}`).includes(search)) continue;
+      const profile = profiles.get(entry.employeeId);
+      const searchable = [name, entry.apellidos, entry.nombres, entry.cedula, entry.employeeId, fullName(profile), profile?.cedula];
+      if (normalizeSearch(searchable.join(" ")).includes(search)) matchingIds.add(entry.employeeId);
+    }
+    for (const entry of consultationRows) {
+      if (!matchingIds.has(entry.employeeId)) continue;
+      const name = fullName(entry);
       const period = consultationPeriod(entry.session.fecha, interval);
       const key = `${period}/${entry.session.createdBy}/${entry.employeeId}`;
       if (!groups.has(key)) groups.set(key, { period, name, cedula: entry.cedula, total: 0, entries: [] });
