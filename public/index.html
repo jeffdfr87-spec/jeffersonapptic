@@ -10,8 +10,8 @@
     <link rel="icon" type="image/png" sizes="16x16" href="/assets/favicon-16.png">
     <link rel="apple-touch-icon" href="/assets/apple-touch-icon.png">
     <link rel="manifest" href="/manifest.webmanifest">
-    <link rel="stylesheet" href="./styles.css?v=consulta-pesadas-20261211">
-    <script type="module" src="./app.js?v=consulta-pesadas-20261211"></script>
+    <link rel="stylesheet" href="./styles.css?v=reportes-pesadas-20261211">
+    <script type="module" src="./app.js?v=reportes-pesadas-20261211"></script>
   </head>
   <body>
     <main id="auth-view" class="auth-screen">
@@ -91,10 +91,9 @@
         <div class="side-label">PRODUCCIÓN</div>
         <nav class="side-nav" aria-label="Navegación principal">
           <button class="nav-link active" data-view="dashboard" type="button"><span class="nav-icon">▦</span> Resumen</button>
-          <button class="nav-link" data-view="records" type="button"><span class="nav-icon">☷</span> Registros <span id="nav-count" class="nav-count">0</span></button>
+          <button class="nav-link" data-view="consultation" type="button"><span class="nav-icon">☷</span> Registros</button>
           <button class="nav-link" data-view="nomina" type="button"><span class="nav-icon">♙</span> NOMINA <span id="nomina-count" class="nav-count">0</span></button>
           <button class="nav-link" data-view="weighings" type="button"><span class="nav-icon">⚖</span> Pesadas</button>
-          <button class="nav-link" data-view="consultation" type="button"><span class="nav-icon" aria-hidden="true">⌕</span> Consulta</button>
           <button id="admin-nav" class="nav-link" data-view="admin" type="button" hidden><span class="nav-icon">⚙</span> Administración <span id="pending-count" class="nav-count">0</span></button>
         </nav>
         <div class="sidebar-bottom">
@@ -304,10 +303,13 @@
             <section class="panel records-panel full-records-panel">
               <form id="consultation-form" class="consultation-filters">
                 <label>Persona<input id="consultation-person" type="search" placeholder="Nombre, apellido o cédula"></label>
+                <label>Rango<select id="consultation-preset"><option value="day">Hoy</option><option value="week">Esta semana</option><option value="month">Este mes</option><option value="year">Este año</option><option value="custom">Personalizado</option></select></label>
                 <label>Desde<input id="consultation-from" type="date" required></label>
                 <label>Hasta<input id="consultation-to" type="date" required></label>
-                <label>Agrupar por<select id="consultation-period"><option value="day">Día</option><option value="week">Semana</option><option value="month">Mes</option></select></label>
-                <button class="button button-primary" type="submit">Consultar</button>
+                <label>Agrupar por<select id="consultation-period"><option value="day">Día</option><option value="week">Semana</option><option value="month">Mes</option><option value="year">Año</option></select></label>
+                <button class="button button-primary" type="submit">Cargar consulta</button>
+                <button id="consultation-xlsx" class="button button-secondary" type="button" disabled>Exportar Excel</button>
+                <button id="consultation-pdf" class="button button-secondary" type="button" disabled>Crear PDF</button>
               </form>
               <p id="consultation-status" class="consultation-status" role="status"></p>
               <div class="table-scroll"><table><thead><tr><th>PERIODO</th><th>PERSONA</th><th>CÉDULA</th><th>PESAJES</th><th>LIBRAS NETAS</th><th>DETALLE</th></tr></thead><tbody id="consultation-rows"></tbody></table></div>

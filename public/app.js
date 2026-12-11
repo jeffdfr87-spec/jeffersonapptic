@@ -23,7 +23,7 @@ import {
   where
 } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
 import { firebaseConfig } from "./firebase-config.js";
-import { mountWorkflow } from "./workflow.js?v=consulta-pesadas-20261211";
+import { mountWorkflow } from "./workflow.js?v=reportes-pesadas-20261211";
 import { getFunctions, httpsCallable } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-functions.js";
 
 const app = initializeApp(firebaseConfig);
@@ -457,7 +457,6 @@ function renderAll() {
   document.getElementById("balance-pending").textContent = number(remaining) + " kg";
   document.getElementById("balance-total").textContent = number(received) + " kg";
   document.getElementById("balance-empty").hidden = received > 0;
-  document.getElementById("nav-count").textContent = number(records.length);
   renderWeekChart();
   document.getElementById("dashboard-rows").innerHTML = tableRows(filtered.slice(0, 7));
   renderRecordsTable();
@@ -522,7 +521,7 @@ function setView(name) {
     if (section) section.hidden = key !== view;
   }
   document.querySelectorAll(".nav-link").forEach((button) => button.classList.toggle("active", button.dataset.view === view));
-  const labels = { dashboard: "Resumen", records: "Registros", nomina: "NOMINA", weighings: "Pesadas", consultation: "Consulta", admin: "Administración" };
+  const labels = { dashboard: "Resumen", records: "Registros de proceso", nomina: "NOMINA", weighings: "Pesadas", consultation: "Registros", admin: "Administración" };
   document.getElementById("breadcrumb-current").textContent = labels[view];
   document.dispatchEvent(new CustomEvent("fabimar:view", { detail: { view } }));
   if (view === "records") renderRecordsTable();
