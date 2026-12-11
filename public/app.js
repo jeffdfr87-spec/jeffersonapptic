@@ -10,12 +10,14 @@ import {
   collection,
   deleteDoc,
   doc,
+  getDocs,
   getFirestore,
   limit,
   onSnapshot,
   orderBy,
   query,
   serverTimestamp,
+  writeBatch,
   updateDoc
 } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
 import { firebaseConfig } from "./firebase-config.js";
@@ -33,11 +35,17 @@ const loginError = document.getElementById("login-error");
 const recordDialog = document.getElementById("record-dialog");
 const recordForm = document.getElementById("record-form");
 const recordError = document.getElementById("record-error");
+const employeeDialog = document.getElementById("employee-dialog");
+const employeeForm = document.getElementById("employee-form");
+const employeeError = document.getElementById("employee-error");
 
 let currentUser = null;
 let records = [];
+let employees = [];
 let unsubscribeRecords = null;
+let unsubscribeEmployees = null;
 let editId = null;
+let employeeEditId = null;
 let toastTimer = null;
 
 function dateInZone(date = new Date()) {
@@ -64,6 +72,71 @@ function escapeHtml(value) {
   return String(value ?? "").replace(/[&<>"']/g, (char) => ({
     "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
   })[char]);
+}
+
+function parseCsvRows(text, delimiter) {
+  const rows = [];
+  let row = [];
+  let field = "";
+  let quoted = false;
+  for (let index = 0; index < text.length; index += 1) {
+    const char = text[index];
+    if (char === '"') {
+      if (quoted && text[index + 1] === '"') {
+        field += '"';
+        index += 1;
+      } else {
+        quoted = !quoted;
+      }
+    } else if (!quoted && char === delimiter) {
+      row.push(field);
+      field = "";
+    } else if (!quoted && (char === "\n" || char === "\r")) {
+      row.push(field);
+      if (row.some((value) => value.trim())) rows.push(row);
+      row = [];
+      field = "";
+      if (char === "\r" && text[index + 1] === "\n") index += 1;
+    } else {
+      field += char;
+    }
+  }
+  row.push(field);
+  if (row.some((value) => value.trim())) rows.push(row);
+  return rows;
+}
+
+function parseEmployeeCsv(text) {
+  const normalizeHeader = (value) => String(value || "")
+    .replace(/^\uFEFF/, "")
+    .trim()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase();
+  let rows = parseCsvRows(text, ";");
+  let headerIndex = rows.findIndex((row) => row.map(normalizeHeader).includes("cedula") && row.map(normalizeHeader).includes("personal de descabezado"));
+  if (headerIndex < 0) {
+    rows = parseCsvRows(text, ",");
+    headerIndex = rows.findIndex((row) => row.map(normalizeHeader).includes("cedula") && row.map(normalizeHeader).includes("personal de descabezado"));
+  }
+  if (headerIndex < 0) throw new Error("No se encontraron las columnas de personal y cédula.");
+  const headers = rows[headerIndex].map(normalizeHeader);
+  const nameIndex = headers.indexOf("personal de descabezado");
+  const cedulaIndex = headers.indexOf("cedula");
+  const imported = rows.slice(headerIndex + 1).map((values) => ({
+    nombre: String(values[nameIndex] || "").trim(),
+    cedula: String(values[cedulaIndex] || "").trim()
+  })).filter((item) => item.nombre || item.cedula);
+  if (!imported.length) throw new Error("El archivo no contiene personas para importar.");
+  if (imported.some((item) => !item.nombre || !item.cedula || item.nombre.length > 100 || !/^[0-9]{1,20}$/.test(item.cedula))) {
+    throw new Error("Revisa el archivo: cada persona necesita nombre y cédula numérica.");
+  }
+  return imported;
+}
+
+function employeeKey(item) {
+  const nombre = String(item.nombre || "").normalize("NFC").trim().toLocaleLowerCase("es-EC");
+  return nombre + "\u0000" + String(item.cedula || "").trim();
 }
 
 function showToast(message, isError = false) {
@@ -114,8 +187,14 @@ onAuthStateChanged(auth, (user) => {
   currentUser = user;
   if (!user) {
     if (unsubscribeRecords) unsubscribeRecords();
+    if (unsubscribeEmployees) unsubscribeEmployees();
     unsubscribeRecords = null;
+    unsubscribeEmployees = null;
     records = [];
+    employees = [];
+    document.getElementById("nomina-rows").replaceChildren();
+    document.getElementById("nomina-count").textContent = "0";
+    document.getElementById("employee-record-count").textContent = "0 personas";
     authView.hidden = false;
     appView.hidden = true;
     return;
@@ -126,6 +205,7 @@ onAuthStateChanged(auth, (user) => {
   document.getElementById("user-name").textContent = email;
   document.getElementById("user-avatar").textContent = email.slice(0, 1).toUpperCase();
   startRealtime();
+  startNominaRealtime();
 });
 
 document.getElementById("sign-out").addEventListener("click", () => signOut(auth));
@@ -142,6 +222,19 @@ function startRealtime() {
     console.error("No se pudo leer la bitácora", error);
     setSyncState(false);
     showToast("No se pudo cargar la bitácora. Comprueba el acceso de esta cuenta.", true);
+  });
+}
+
+function startNominaRealtime() {
+  if (unsubscribeEmployees) unsubscribeEmployees();
+  const orderedEmployees = query(collection(db, "nomina"), orderBy("nombre"));
+  unsubscribeEmployees = onSnapshot(orderedEmployees, (snapshot) => {
+    employees = snapshot.docs.map((item) => ({ id: item.id, ...item.data() }));
+    document.getElementById("nomina-count").textContent = employees.length;
+    renderNominaTable();
+  }, (error) => {
+    console.error("No se pudo leer la nómina", error);
+    showToast("No se pudo cargar NOMINA. Comprueba el acceso de esta cuenta.", true);
   });
 }
 
@@ -253,16 +346,43 @@ function renderRecordsTable() {
   document.getElementById("record-count").textContent = visible.length + (visible.length === 1 ? " registro" : " registros");
 }
 
+function renderNominaTable() {
+  const search = document.getElementById("employee-search").value.trim().toLocaleLowerCase("es-EC");
+  const visible = employees.filter((item) => (String(item.nombre || "") + " " + String(item.cedula || "")).toLocaleLowerCase("es-EC").includes(search));
+  const tbody = document.getElementById("nomina-rows");
+  if (!employees.length) {
+    tbody.innerHTML = '<tr><td class="empty-row" colspan="3">Importa el CSV o agrega la primera persona.</td></tr>';
+  } else if (!visible.length) {
+    tbody.innerHTML = '<tr><td class="empty-row" colspan="3">No se encontraron personas.</td></tr>';
+  } else {
+    tbody.innerHTML = visible.map((item) =>
+      '<tr>' +
+        '<td class="employee-name-cell">' + escapeHtml(item.nombre) + '</td>' +
+        '<td class="employee-cedula-cell">' + escapeHtml(item.cedula) + '</td>' +
+        '<td><div class="row-actions">' +
+          '<button class="row-action" data-employee-action="edit" data-id="' + escapeHtml(item.id) + '" title="Editar" aria-label="Editar persona">✎</button>' +
+          '<button class="row-action" data-employee-action="delete" data-id="' + escapeHtml(item.id) + '" title="Eliminar" aria-label="Eliminar persona">×</button>' +
+        '</div></td>' +
+      '</tr>'
+    ).join("");
+  }
+  const count = visible.length;
+  document.getElementById("employee-record-count").textContent = count + (count === 1 ? " persona" : " personas");
+}
+
 document.getElementById("period-filter").addEventListener("change", renderAll);
 document.getElementById("table-search").addEventListener("input", renderRecordsTable);
+document.getElementById("employee-search").addEventListener("input", renderNominaTable);
 
 function setView(name) {
-  const dashboard = name === "dashboard";
-  document.getElementById("view-dashboard").hidden = !dashboard;
-  document.getElementById("view-records").hidden = dashboard;
-  document.querySelectorAll(".nav-link").forEach((button) => button.classList.toggle("active", button.dataset.view === name));
-  document.getElementById("breadcrumb-current").textContent = dashboard ? "Resumen" : "Registros";
-  if (!dashboard) renderRecordsTable();
+  const view = ["dashboard", "records", "nomina"].includes(name) ? name : "dashboard";
+  document.getElementById("view-dashboard").hidden = view !== "dashboard";
+  document.getElementById("view-records").hidden = view !== "records";
+  document.getElementById("view-nomina").hidden = view !== "nomina";
+  document.querySelectorAll(".nav-link").forEach((button) => button.classList.toggle("active", button.dataset.view === view));
+  document.getElementById("breadcrumb-current").textContent = { dashboard: "Resumen", records: "Registros", nomina: "NOMINA" }[view];
+  if (view === "records") renderRecordsTable();
+  if (view === "nomina") renderNominaTable();
 }
 
 document.querySelectorAll(".nav-link").forEach((button) => button.addEventListener("click", () => setView(button.dataset.view)));
@@ -356,6 +476,145 @@ document.getElementById("records-rows").addEventListener("click", async (event) 
       console.error("No se pudo eliminar el registro", error);
       showToast("No se pudo eliminar el registro.", true);
     }
+  }
+});
+
+function openEmployeeDialog(employee = null) {
+  employeeEditId = employee?.id || null;
+  employeeForm.reset();
+  employeeError.textContent = "";
+  document.getElementById("employee-dialog-title").textContent = employeeEditId ? "Editar persona" : "Nueva persona";
+  document.getElementById("save-employee").innerHTML = employeeEditId ? "Guardar cambios <span>↗</span>" : "Guardar persona <span>↗</span>";
+  document.getElementById("employee-name").value = employee?.nombre || "";
+  document.getElementById("employee-cedula").value = employee?.cedula || "";
+  employeeDialog.showModal();
+  document.getElementById("employee-name").focus();
+}
+
+document.getElementById("new-employee").addEventListener("click", () => openEmployeeDialog());
+document.getElementById("close-employee-dialog").addEventListener("click", () => employeeDialog.close());
+document.getElementById("cancel-employee-dialog").addEventListener("click", () => employeeDialog.close());
+employeeDialog.addEventListener("click", (event) => {
+  if (event.target === employeeDialog) employeeDialog.close();
+});
+
+employeeForm.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  employeeError.textContent = "";
+  const form = new FormData(employeeForm);
+  const nombre = String(form.get("nombre") || "").trim();
+  const cedula = String(form.get("cedula") || "").trim();
+  if (!nombre || nombre.length > 100 || !/^[0-9]{1,20}$/.test(cedula)) {
+    employeeError.textContent = "Ingresa un nombre y una cédula numérica válida.";
+    return;
+  }
+  const saveButton = document.getElementById("save-employee");
+  saveButton.disabled = true;
+  try {
+    if (employeeEditId) {
+      await updateDoc(doc(db, "nomina", employeeEditId), { nombre, cedula, updatedAt: serverTimestamp() });
+      showToast("Persona actualizada.");
+    } else {
+      await addDoc(collection(db, "nomina"), {
+        nombre,
+        cedula,
+        createdBy: currentUser.uid,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp()
+      });
+      showToast("Persona agregada.");
+    }
+    employeeDialog.close();
+  } catch (error) {
+    console.error("No se pudo guardar la persona", error);
+    employeeError.textContent = "No se pudo guardar. Comprueba el acceso y vuelve a intentarlo.";
+  } finally {
+    saveButton.disabled = false;
+  }
+});
+
+document.getElementById("nomina-rows").addEventListener("click", async (event) => {
+  const button = event.target.closest("[data-employee-action]");
+  if (!button) return;
+  const employee = employees.find((item) => item.id === button.dataset.id);
+  if (!employee) return;
+  if (button.dataset.employeeAction === "edit") {
+    openEmployeeDialog(employee);
+    return;
+  }
+  if (button.dataset.employeeAction === "delete" && window.confirm("¿Eliminar a " + employee.nombre + " de NOMINA?")) {
+    try {
+      await deleteDoc(doc(db, "nomina", employee.id));
+      showToast("Persona eliminada.");
+    } catch (error) {
+      console.error("No se pudo eliminar la persona", error);
+      showToast("No se pudo eliminar la persona.", true);
+    }
+  }
+});
+
+const employeeCsvInput = document.getElementById("employee-csv-input");
+const importEmployeesButton = document.getElementById("import-employees");
+importEmployeesButton.addEventListener("click", () => employeeCsvInput.click());
+employeeCsvInput.addEventListener("change", async () => {
+  const file = employeeCsvInput.files?.[0];
+  if (!file) return;
+  importEmployeesButton.disabled = true;
+  try {
+    if (file.size > 2_000_000) throw new Error("El CSV supera el tamaño máximo de 2 MB.");
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    let text;
+    try {
+      text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+    } catch {
+      text = new TextDecoder("windows-1252").decode(bytes);
+    }
+    const imported = parseEmployeeCsv(text);
+    const existingSnapshot = await getDocs(collection(db, "nomina"));
+    const existingCounts = new Map();
+    existingSnapshot.forEach((item) => {
+      const key = employeeKey(item.data());
+      existingCounts.set(key, (existingCounts.get(key) || 0) + 1);
+    });
+    const seenCounts = new Map();
+    const pending = [];
+    imported.forEach((item) => {
+      const key = employeeKey(item);
+      const seen = (seenCounts.get(key) || 0) + 1;
+      seenCounts.set(key, seen);
+      if (seen > (existingCounts.get(key) || 0)) pending.push(item);
+    });
+    if (!pending.length) {
+      showToast("Todas las filas del archivo ya están registradas.");
+      return;
+    }
+    if (pending.length > 450) throw new Error("El archivo supera 450 personas; divídelo antes de importar.");
+    const idCounts = new Map();
+    imported.forEach((item) => idCounts.set(item.cedula, (idCounts.get(item.cedula) || 0) + 1));
+    const repeatedIds = [...idCounts.values()].filter((count) => count > 1).length;
+    const repeatedNote = repeatedIds ? " Se conservarán las cédulas repetidas." : "";
+    const skipped = imported.length - pending.length;
+    const skippedNote = skipped ? " Se omitirán " + skipped + " filas ya registradas." : "";
+    if (!window.confirm("Se agregarán " + pending.length + " personas a NOMINA." + repeatedNote + skippedNote + " ¿Continuar?")) return;
+    if (!currentUser) throw new Error("Inicia sesión para importar el archivo.");
+    const batch = writeBatch(db);
+    pending.forEach((item) => {
+      const reference = doc(collection(db, "nomina"));
+      batch.set(reference, {
+        ...item,
+        createdBy: currentUser.uid,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp()
+      });
+    });
+    await batch.commit();
+    showToast("Se importaron " + pending.length + " personas.");
+  } catch (error) {
+    console.error("No se pudo importar el CSV", error);
+    showToast(error instanceof Error ? error.message : "No se pudo importar el archivo. Revisa el acceso e inténtalo otra vez.", true);
+  } finally {
+    employeeCsvInput.value = "";
+    importEmployeesButton.disabled = false;
   }
 });
 
