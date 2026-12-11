@@ -24,7 +24,7 @@ import {
   where
 } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
 import { firebaseConfig } from "./firebase-config.js";
-import { mountWorkflow } from "./workflow.js?v=jornada-resumen-pesadas-20261211";
+import { mountWorkflow } from "./workflow.js?v=pesadas-empresas";
 import { getFunctions, httpsCallable } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-functions.js";
 
 const app = initializeApp(firebaseConfig);
@@ -222,7 +222,7 @@ function startBusinessViews(user, admin, company = null) {
   document.getElementById("admin-nav").hidden = !isRootAdmin(user);
   document.querySelector(".user-meta small").textContent = admin ? "Administrador" : "Usuario aprobado";
   startRecordRealtime(user, admin, company.id);
-  workflowStop = mountWorkflow({ db, user, company, workContext, isAdmin: admin, isRootAdmin: isRootAdmin(user), showToast, dateInZone, dateLabel, number, escapeHtml });
+  workflowStop = mountWorkflow({ db, user, company, companies: companyChoices, workContext, isAdmin: admin, isRootAdmin: isRootAdmin(user), showToast, dateInZone, dateLabel, number, escapeHtml });
   setView("dashboard");
 }
 
