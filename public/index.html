@@ -10,7 +10,7 @@
     <link rel="icon" type="image/png" sizes="16x16" href="/assets/favicon-16.png">
     <link rel="apple-touch-icon" href="/assets/apple-touch-icon.png">
     <link rel="manifest" href="/manifest.webmanifest">
-    <link rel="stylesheet" href="./styles.css?v=carnet-pdf">
+    <link rel="stylesheet" href="./styles.css?v=pesadas-movil">
     <script defer src="./qr-generator.js"></script>
     <script defer src="./qr-reader.js"></script>
     <script type="module" src="./app.js?v=carnet-pdf"></script>
@@ -320,7 +320,7 @@
             <section id="weighing-workspace" class="weighing-workspace" hidden>
               <section class="panel records-panel full-records-panel employee-panel">
                 <div class="records-toolbar"><div><span class="panel-kicker">NÓMINA ACTIVA</span><h2>Buscar persona</h2></div><div class="toolbar-right"><label class="search-box"><span aria-hidden="true">⌕</span><input id="weigh-employee-search" type="search" placeholder="Nombre, apellido o cédula" aria-label="Buscar personal"></label><button id="scan-employee" class="button button-secondary" type="button">Escanear QR</button><span id="assigned-count" class="record-count">0 personas</span></div></div>
-                <div class="table-scroll"><table><thead><tr><th>NOMBRES</th><th>APELLIDOS</th><th>CÉDULA</th><th>ACUMULADO EN ESTA PESADA</th><th></th></tr></thead><tbody id="weigh-employee-rows"></tbody></table></div>
+                <div class="table-scroll mobile-weighing-roster"><table><thead><tr><th>NOMBRES</th><th>APELLIDOS</th><th>CÉDULA</th><th>ACUMULADO EN ESTA PESADA</th><th></th></tr></thead><tbody id="weigh-employee-rows"></tbody></table></div>
               </section>
               <section class="panel records-panel full-records-panel">
                 <div class="records-toolbar"><div><span class="panel-kicker">MOVIMIENTOS DE LA PESADA</span><h2>Detalle de pesajes</h2></div><span id="weighing-entry-count" class="record-count">0 pesajes</span></div>
@@ -531,17 +531,20 @@
         <button id="download-credential-pdf" class="button button-primary" type="button" hidden>Descargar PDF</button>
       </form>
     </dialog>
-    <dialog id="employee-scanner" class="record-dialog" aria-label="Escanear carnet">
-      <div style="padding: 1.25rem">
-        <h2>Escanear carnet</h2>
-        <p id="scan-status" role="status"></p>
-        <video id="scan-video" autoplay muted playsinline style="display: block; width: 100%; max-height: 55vh"></video>
-        <form id="scan-form">
-          <label>QR con lector externo <input id="scan-code" autocomplete="off"></label>
+    <dialog id="employee-scanner" class="record-dialog scanner-dialog" aria-labelledby="scanner-title">
+      <header class="scanner-header">
+        <h2 id="scanner-title">Escanear carnet</h2>
+        <button class="button button-secondary" type="submit" form="scan-form" formmethod="dialog" autofocus>Cerrar</button>
+      </header>
+      <p id="scan-status" role="status"></p>
+      <video id="scan-video" autoplay muted playsinline></video>
+      <form id="scan-form" class="scanner-form">
+        <label for="scan-code">QR con lector externo</label>
+        <div class="scanner-input">
+          <input id="scan-code" autocomplete="off">
           <button class="button button-primary" type="submit">Abrir pesaje</button>
-          <button class="button button-secondary" type="submit" formmethod="dialog">Cerrar</button>
-        </form>
-      </div>
+        </div>
+      </form>
     </dialog>
 
     <dialog id="weigh-dialog" class="record-dialog weighing-dialog">
