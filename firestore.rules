@@ -552,7 +552,7 @@ service cloud.firestore {
         && data.grossLb is number
         && data.grossLb > 0
         && data.crateCount is int
-        && data.crateCount >= 1
+        && data.crateCount >= 0
         && data.crateCount <= 20
         && data.tareLb is number
         && data.tareLb == data.crateCount * 5
@@ -593,7 +593,7 @@ service cloud.firestore {
       return data.grossLb is number
         && data.grossLb > 0
         && data.crateCount is int
-        && data.crateCount >= 1
+        && data.crateCount >= 0
         && data.crateCount <= 20
         && data.tareLb is number
         && data.tareLb == data.crateCount * 5
