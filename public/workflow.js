@@ -398,6 +398,7 @@ export function mountWorkflow({ db, user, company, companies, workContext, isAdm
     if (daily.some((session) => session.id === selected)) dailySessionFilter.value = selected;
     const visible = daily.filter((session) => !dailySessionFilter.value || session.id === dailySessionFilter.value);
     payments.render();
+    if (detailDialog.open) renderWeighingDetail();
     document.getElementById("session-count").textContent = `${visible.length} ${visible.length === 1 ? "sesión" : "sesiones"}`;
     if (!visible.length) {
       tbody.innerHTML = '<tr><td class="empty-row" colspan="7">Todavía no hay pesadas para esta jornada.</td></tr>';
@@ -415,7 +416,7 @@ export function mountWorkflow({ db, user, company, companies, workContext, isAdm
         : historyEntryCounts.get(item.id);
       const totalLabel = total == null ? "Cargando…" : `${number(total, 1)} lb`;
       const statusLabel = item.status === "closed" ? "Cerrada" : entryCount > 0 ? "Parcial · abierta" : "Abierta";
-      return `<tr><td class="lot-cell">N.º ${String(item.numero || 0).padStart(4, "0")}${creator ? `<small class="owner-note">${escapeHtml(creator)}</small>` : ""}</td><td>${escapeHtml(dateLabel(item.fecha))}</td><td>${escapeHtml(item.turno)}</td><td>${escapeHtml(companyName(item.companyId))}</td><td><span class="status-pill ${item.status === "closed" ? "status-approved" : "status-pending"}">${statusLabel}</span></td><td class="weight-cell">${totalLabel}</td><td>${exportButton}</td></tr>`;
+      return `<tr><td class="lot-cell"><button class="text-button" type="button" data-view-session="${escapeHtml(item.id)}">N.º ${String(item.numero || 0).padStart(4, "0")}</button>${creator ? `<small class="owner-note">${escapeHtml(creator)}</small>` : ""}</td><td>${escapeHtml(dateLabel(item.fecha))}</td><td>${escapeHtml(item.turno)}</td><td>${escapeHtml(companyName(item.companyId))}</td><td><span class="status-pill ${item.status === "closed" ? "status-approved" : "status-pending"}">${statusLabel}</span></td><td class="weight-cell">${totalLabel}</td><td>${exportButton}</td></tr>`;
     }).join("");
   }
 
@@ -1306,7 +1307,64 @@ export function mountWorkflow({ db, user, company, companies, workContext, isAdm
   on(document.getElementById("cancel-weigh"), "click", () => { weighDialog.close(); selectedEmployee = null; });
   on(document.getElementById("weigh-form"), "submit", saveWeighingEntry);
   on(weighDialog, "click", (event) => { if (event.target === weighDialog) { weighDialog.close(); selectedEmployee = null; } });
+  const detailDialog = document.getElementById("weighing-detail-dialog");
+  let detailId;
+  let detailEntries;
+  let stopDetail;
+
+  function renderWeighingDetail() {
+    const session = sessions.find((item) => item.id === detailId);
+    if (!session || session.status === "void") {
+      detailDialog.close();
+      return;
+    }
+    const ownActive = session.id === activeSession?.id;
+    const entries = ownActive && (entriesOnline || activeEntries.length || entriesForDisplay().length)
+      ? entriesForDisplay() : detailEntries;
+    document.getElementById("weighing-detail-title").textContent = "Pesada N.º " + String(session.numero).padStart(4, "0");
+    document.getElementById("weighing-detail-context").textContent = [
+      dateLabel(session.fecha), companyName(session.companyId), session.turno,
+      session.status === "closed" ? "Cerrada" : "Abierta"
+    ].join(" · ");
+    document.getElementById("continue-weighing").hidden = !ownActive;
+    document.getElementById("weighing-detail-rows").innerHTML = entries?.map((entry) =>
+      `<tr><td>${escapeHtml(fullName(entry))}</td><td>${escapeHtml(entry.cedula)}</td><td>${number(entry.crateCount)}</td><td>${number(entry.grossLb, 2)} lb</td><td>${number(entry.tareLb, 2)} lb</td><td>${number(entry.netLb, 2)} lb</td></tr>`
+    ).join("") || "";
+    document.getElementById("weighing-detail-total").textContent = entries
+      ? entries.length ? "Total neto: " + number(entries.reduce((sum, entry) => sum + Number(entry.netLb || 0), 0), 2) + " lb"
+        : "Todavía no hay pesajes registrados."
+      : detailEntries === null ? "No se pudo cargar el detalle." : "Cargando pesajes…";
+  }
+
+  function openWeighingDetail(id) {
+    stopDetail?.();
+    detailId = id;
+    detailEntries = undefined;
+    detailDialog.showModal();
+    renderWeighingDetail();
+    stopDetail = onSnapshot(sessionEntriesPath(id), (snapshot) => {
+      if (!detailDialog.open || detailId !== id) return;
+      detailEntries = snapshot.docs.map((item) => item.data()).sort((a, b) => millis(a.createdAt) - millis(b.createdAt));
+      renderWeighingDetail();
+    }, () => {
+      if (!detailDialog.open || detailId !== id) return;
+      detailEntries = null;
+      renderWeighingDetail();
+    });
+  }
+
+  on(detailDialog, "close", () => {
+    stopDetail?.();
+    stopDetail = null;
+    detailId = null;
+  });
+  on(document.getElementById("continue-weighing"), "click", () => {
+    detailDialog.close();
+    document.getElementById("weigh-employee-search").focus();
+  });
   on(document.getElementById("session-history-rows"), "click", (event) => {
+    const detail = event.target.closest("[data-view-session]");
+    if (detail) return openWeighingDetail(detail.dataset.viewSession);
     const button = event.target.closest("[data-export-session]");
     const session = sessions.find((item) => item.id === button?.dataset.exportSession);
     if (session) exportSession(session);
@@ -1385,6 +1443,8 @@ export function mountWorkflow({ db, user, company, companies, workContext, isAdm
   return () => {
     disposed = true;
     payments.stop();
+    stopDetail?.();
+    if (detailDialog.open) detailDialog.close();
     stopScanner();
     if (scanner.open) scanner.close();
     if (card.open) card.close();
