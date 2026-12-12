@@ -24,7 +24,7 @@ import {
   where
 } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
 import { firebaseConfig } from "./firebase-config.js";
-import { mountWorkflow } from "./workflow.js?v=id-nomina";
+import { mountWorkflow } from "./workflow.js?v=carnet-qr";
 import { getFunctions, httpsCallable } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-functions.js";
 
 const app = initializeApp(firebaseConfig);
@@ -743,5 +743,4 @@ document.getElementById("export-csv").addEventListener("click", () => {
   anchor.click();
   URL.revokeObjectURL(url);
 });
-
 
