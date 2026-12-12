@@ -138,7 +138,7 @@ export function mountWorkflow({ db, user, company, companies, workContext, isAdm
   const companyNames = new Map(companies.map(({ id, name }) => [id, name]));
   const companyName = (id = DEFAULT_COMPANY_ID) => companyNames.get(id) || id;
   const isDailySession = (item) => item.status !== "void" && item.fecha === workDate
-    && (appAdmin || (item.companyId === selectedCompanyId && item.turno === selectedShift));
+    && (appAdmin || item.companyId === selectedCompanyId);
 
   function statusText(status) {
     return ({ pending: "Pendiente", approved: "Aprobado", rejected: "Rechazado", suspended: "Suspendido", deleted: "Dado de baja" })[status] || "Pendiente";
@@ -192,7 +192,7 @@ export function mountWorkflow({ db, user, company, companies, workContext, isAdm
   function observeSessions() {
     const reference = collection(db, "weighingSessions");
     const sessionQuery = appAdmin ? reference
-      : query(reference, where("createdBy", "==", user.uid), where("companyId", "==", selectedCompanyId));
+      : query(reference, where("companyId", "==", selectedCompanyId));
     unsubscribers.push(onSnapshot(sessionQuery, (snapshot) => {
       sessions = snapshot.docs.map((item) => ({ id: item.id, ...item.data() }))
         .sort((a, b) => Number(b.numero || 0) - Number(a.numero || 0));
@@ -406,7 +406,7 @@ export function mountWorkflow({ db, user, company, companies, workContext, isAdm
     }
     tbody.innerHTML = visible.map((item) => {
 
-      const creator = appAdmin && item.createdBy !== user.uid ? (accessUsers.find((record) => record.id === item.createdBy)?.email || "Otro usuario") : (item.createdBy === user.uid ? "Tú" : "");
+      const creator = item.createdBy !== user.uid ? (accessUsers.find((record) => record.id === item.createdBy)?.email || "Otro usuario") : (item.createdBy === user.uid ? "Tú" : "");
       const exportButton = item.status === "closed" ? `<button class="text-button" data-export-session="${escapeHtml(item.id)}" type="button">Exportar CSV ↧</button>` : (item.createdBy === user.uid ? "En curso" : "Abierta");
       const total = item.id === activeSession?.id
         ? entriesForDisplay().reduce((sum, entry) => sum + Number(entry.netLb || 0), 0)
@@ -618,7 +618,7 @@ export function mountWorkflow({ db, user, company, companies, workContext, isAdm
     try {
       const source = collection(db, "weighingSessions");
       const sessionQuery = appAdmin ? query(source, where("fecha", ">=", from), where("fecha", "<=", to))
-        : query(source, where("createdBy", "==", user.uid), where("companyId", "==", selectedCompanyId));
+        : query(source, where("companyId", "==", selectedCompanyId));
       const snapshot = await getDocsFromServer(sessionQuery);
       const matching = snapshot.docs.map((item) => ({ id: item.id, ...item.data() }))
         .filter((item) => item.status !== "void" && item.fecha >= from && item.fecha <= to)
