@@ -13,7 +13,7 @@
     <link rel="stylesheet" href="./styles.css?v=jornada-fija-20261211">
     <script defer src="./qr-generator.js"></script>
     <script defer src="./qr-reader.js"></script>
-    <script type="module" src="./app.js?v=contador-pesadas"></script>
+    <script type="module" src="./app.js?v=detalle-pesada"></script>
   </head>
   <body>
     <main id="auth-view" class="auth-screen">
@@ -420,6 +420,20 @@
     </dialog>
 
 
+
+    <dialog id="weighing-detail-dialog" class="record-dialog" aria-labelledby="weighing-detail-title" style="padding: 1.25rem">
+      <h2 id="weighing-detail-title"></h2>
+      <p id="weighing-detail-context"></p>
+      <p id="weighing-detail-total" role="status"></p>
+      <div class="table-scroll"><table>
+        <thead><tr><th>PERSONA</th><th>CÉDULA</th><th>GAVETAS</th><th>BRUTO</th><th>TARA</th><th>NETO</th></tr></thead>
+        <tbody id="weighing-detail-rows"></tbody>
+      </table></div>
+      <form method="dialog">
+        <button class="button button-secondary">Cerrar</button>
+        <button id="continue-weighing" type="button" class="button button-primary" hidden>Continuar pesando</button>
+      </form>
+    </dialog>
 
     <dialog id="daily-rate-dialog" class="record-dialog" aria-labelledby="daily-rate-title" style="padding: 1.25rem">
       <h2 id="daily-rate-title">Contador</h2>
