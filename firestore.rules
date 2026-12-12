@@ -972,7 +972,7 @@ service cloud.firestore {
     }
 
     match /weighingSessions/{sessionId} {
-      allow read: if canReadOwned(resource.data);
+      allow read: if isApproved();
 
       allow create: if isApproved()
         && validId(sessionId)
@@ -1064,12 +1064,9 @@ service cloud.firestore {
     }
 
     match /weighings/{sessionId}/entries/{entryId} {
-      // Entries inherit visibility from their parent session, so a user can
-      // query all entries in their own session without seeing other sessions.
-      allow read: if isAdmin()
-        || (isApproved()
-          && exists(sessionPath(sessionId))
-          && get(sessionPath(sessionId)).data.createdBy == request.auth.uid);
+      // Approved users may read weighing data across owners; the app scopes
+      // regular-user queries to the selected company.
+      allow read: if isApproved();
 
       allow create: if isApproved()
         && isValidWeighingEntry(request.resource.data)
