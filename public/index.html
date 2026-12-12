@@ -10,10 +10,10 @@
     <link rel="icon" type="image/png" sizes="16x16" href="/assets/favicon-16.png">
     <link rel="apple-touch-icon" href="/assets/apple-touch-icon.png">
     <link rel="manifest" href="/manifest.webmanifest">
-    <link rel="stylesheet" href="./styles.css?v=responsive-global">
+    <link rel="stylesheet" href="./styles.css?v=gavetas-preferencia">
     <script defer src="./qr-generator.js"></script>
     <script defer src="./qr-reader.js"></script>
-    <script type="module" src="./app.js?v=carnet-pdf"></script>
+    <script type="module" src="./app.js?v=gavetas-preferencia"></script>
   </head>
   <body>
     <main id="auth-view" class="auth-screen">
@@ -552,7 +552,11 @@
         <div class="dialog-head"><div><span class="panel-kicker">REGISTRO INDIVIDUAL</span><h2 id="weigh-employee-name">Persona</h2></div><button id="close-weigh-dialog" class="close-button" type="button" aria-label="Cerrar">×</button></div>
         <div class="weigh-identity"><img id="weigh-photo" class="profile-photo" src="/assets/fabimar-logo.webp" alt=""><div><strong id="weigh-identity-name"></strong><span>Cédula <b id="weigh-cedula"></b></span><span id="weigh-company-shift"></span></div></div>
         <div class="form-grid weigh-input-grid">
-          <div class="field"><label for="weigh-crates">Gavetas pesadas</label><input id="weigh-crates" type="number" min="1" max="20" step="1" value="1" required></div>
+          <fieldset id="weigh-crates" class="crate-selector">
+            <legend>Gavetas pesadas</legend>
+            <label><input type="radio" name="weigh-crates" value="1" checked> 1 gaveta</label>
+            <label><input type="radio" name="weigh-crates" value="2"> 2 gavetas</label>
+          </fieldset>
           <div class="field"><label for="weigh-gross">Peso de balanza</label><div class="unit-input"><input id="weigh-gross" type="number" min="0.1" max="5000" step="0.1" placeholder="0.0" required><span>lb</span></div></div>
         </div>
         <div class="tare-summary"><span>Tara fija: 5 lb por gaveta</span><strong id="weigh-tare">−5 lb</strong></div>
