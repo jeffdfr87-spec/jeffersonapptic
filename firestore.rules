@@ -560,12 +560,12 @@ service cloud.firestore {
         && getAfter(sessionPath(sessionId)).data.status == 'open';
     }
 
-    function employeeSnapshotMatches(data, ownerUid, sessionCompanyId) {
+    function employeeSnapshotMatches(data, ownerUid) {
       return existsAfter(employeePath(data.employeeId))
         && getAfter(employeePath(data.employeeId)).data.activo == true
+        && (!('retirado' in getAfter(employeePath(data.employeeId)).data)
+          || getAfter(employeePath(data.employeeId)).data.retirado != true)
         && getAfter(employeePath(data.employeeId)).data.createdBy == ownerUid
-        && effectiveCompanyId(getAfter(employeePath(data.employeeId)).data)
-          == sessionCompanyId
         && getAfter(employeePath(data.employeeId)).data.nombres == data.nombres
         && getAfter(employeePath(data.employeeId)).data.apellidos == data.apellidos
         && getAfter(employeePath(data.employeeId)).data.cedula == data.cedula;
@@ -593,11 +593,7 @@ service cloud.firestore {
               sessionId,
               getAfter(sessionPath(sessionId)).data.positiveEntryId
             )).data.createdBy == data.createdBy))
-        && employeeSnapshotMatches(
-          data,
-          data.createdBy,
-          getAfter(sessionPath(sessionId)).data.companyId
-        );
+        && employeeSnapshotMatches(data, data.createdBy);
     }
 
     match /userAccess/{uid} {
