@@ -560,12 +560,11 @@ service cloud.firestore {
         && getAfter(sessionPath(sessionId)).data.status == 'open';
     }
 
-    function employeeSnapshotMatches(data, ownerUid) {
+    function employeeSnapshotMatches(data) {
       return existsAfter(employeePath(data.employeeId))
         && getAfter(employeePath(data.employeeId)).data.activo == true
         && (!('retirado' in getAfter(employeePath(data.employeeId)).data)
           || getAfter(employeePath(data.employeeId)).data.retirado != true)
-        && getAfter(employeePath(data.employeeId)).data.createdBy == ownerUid
         && getAfter(employeePath(data.employeeId)).data.nombres == data.nombres
         && getAfter(employeePath(data.employeeId)).data.apellidos == data.apellidos
         && getAfter(employeePath(data.employeeId)).data.cedula == data.cedula;
@@ -593,7 +592,7 @@ service cloud.firestore {
               sessionId,
               getAfter(sessionPath(sessionId)).data.positiveEntryId
             )).data.createdBy == data.createdBy))
-        && employeeSnapshotMatches(data, data.createdBy);
+        && employeeSnapshotMatches(data);
     }
 
     match /userAccess/{uid} {
@@ -713,7 +712,8 @@ service cloud.firestore {
     }
 
     match /employees/{employeeId} {
-      allow read: if canReadOwned(resource.data);
+      allow read: if canReadOwned(resource.data)
+        || (isApproved() && resource.data.activo == true);
 
       allow create: if isApproved()
         && isValidEmployee(request.resource.data)
