@@ -13,7 +13,7 @@
     <link rel="stylesheet" href="./styles.css?v=jornada-fija-20261211">
     <script defer src="./qr-generator.js"></script>
     <script defer src="./qr-reader.js"></script>
-    <script type="module" src="./app.js?v=detalle-pesada"></script>
+    <script type="module" src="./app.js?v=exportar-pagos"></script>
   </head>
   <body>
     <main id="auth-view" class="auth-screen">
@@ -334,7 +334,7 @@
 </div></div>
               <div class="table-scroll"><table><thead><tr><th>NÚMERO</th><th>FECHA</th><th>TURNO</th><th>EMPRESA</th><th>ESTADO</th><th>LIBRAS NETAS</th><th></th></tr></thead><tbody id="session-history-rows"></tbody></table></div>
               <div id="daily-payments" hidden>
-                <div class="records-toolbar"><h2>Pagos de la jornada</h2><strong id="daily-rate-label"></strong></div>
+                <div class="records-toolbar"><h2>Pagos de la jornada</h2><div class="toolbar-right"><strong id="daily-rate-label"></strong><button id="daily-pay-xlsx" class="button button-secondary" type="button" disabled>Excel (XLSX)</button><button id="daily-pay-pdf" class="button button-secondary" type="button" disabled>PDF</button></div></div>
                 <p id="daily-pay-status" role="status"></p>
                 <div class="table-scroll"><table>
                   <thead><tr><th>PERSONA</th><th>LIBRAS NETAS</th><th>IMPORTE</th><th>PAGADO</th><th>SALDO</th><th></th></tr></thead>
@@ -438,7 +438,7 @@
     <dialog id="daily-rate-dialog" class="record-dialog" aria-labelledby="daily-rate-title" style="padding: 1.25rem">
       <h2 id="daily-rate-title">Contador</h2>
       <form id="daily-rate-form" class="consultation-filters">
-        <label>Centavos por libra para esta jornada <input id="daily-rate-input" type="number" min="0" max="100000" step="1" required></label>
+        <label>Centavos por libra para esta jornada <input id="daily-rate-input" type="text" inputmode="numeric" autocomplete="off" placeholder="$ 0,00" maxlength="18" required></label>
         <button class="button button-primary" type="submit">Guardar</button>
       </form>
       <form method="dialog"><button class="button button-secondary">Cancelar</button></form>
