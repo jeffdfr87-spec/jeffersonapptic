@@ -1057,14 +1057,22 @@ export function mountWorkflow({ db, user, company, companies, workContext, isAdm
       .sort((a, b) => b.savedAt - a.savedAt)[0]?.employee;
   }
 
+  const crateSelector = document.getElementById("weigh-crates");
+  const cratePreferenceKey = `fabimar:gavetas:${user.uid}`;
+  const selectedCrates = () => Number(crateSelector.querySelector("input:checked")?.value || 1);
+  let preferredCrates = 1;
+  try {
+    if (localStorage.getItem(cratePreferenceKey) === "2") preferredCrates = 2;
+  } catch { /* Keep the preference in memory if storage is unavailable. */ }
+
   function saveDraft() {
     updateWeighPreview();
     if (!activeSession || !selectedEmployee || !weighDialog.open) return;
     const key = draftKey(activeSession.id, selectedEmployee.id);
-    const crates = document.getElementById("weigh-crates").value;
+    const crates = selectedCrates();
     const gross = document.getElementById("weigh-gross").value;
     try {
-      if (gross || crates !== "1") localStorage.setItem(key, JSON.stringify({ crates, gross, savedAt: Date.now() }));
+      if (gross) localStorage.setItem(key, JSON.stringify({ crates, gross, savedAt: Date.now() }));
       else localStorage.removeItem(key);
     } catch {
       document.getElementById("weigh-error").textContent = "El navegador no pudo conservar el borrador.";
@@ -1079,7 +1087,9 @@ export function mountWorkflow({ db, user, company, companies, workContext, isAdm
     document.getElementById("weigh-cedula").textContent = employee.cedula;
     document.getElementById("weigh-company-shift").textContent = `${currentCompany()?.name || "Empresa"} · ${selectedShift}`;
     const draft = readDraft(activeSession.id, employee.id);
-    document.getElementById("weigh-crates").value = draft?.crates ?? "1";
+    const draftCrates = Number(draft?.crates);
+    const crates = draft?.gross && [1, 2].includes(draftCrates) ? draftCrates : preferredCrates;
+    crateSelector.querySelector(`input[value="${crates}"]`).checked = true;
     document.getElementById("weigh-gross").value = draft?.gross ?? "";
     document.getElementById("weigh-error").textContent = "";
     document.getElementById("weigh-photo").src = DEFAULT_PHOTO;
@@ -1096,11 +1106,11 @@ export function mountWorkflow({ db, user, company, companies, workContext, isAdm
         document.getElementById("weigh-photo").src = version.data().dataUrl;
       }
     }).catch((error) => console.warn("No se pudo consultar la foto", error));
-    document.getElementById("weigh-gross").focus();
+    if (window.matchMedia("(pointer: fine)").matches) document.getElementById("weigh-gross").focus();
   }
 
   function updateWeighPreview() {
-    const crates = Math.max(1, Number(document.getElementById("weigh-crates").value) || 1);
+    const crates = selectedCrates();
     const gross = Number(document.getElementById("weigh-gross").value) || 0;
     const tare = crates * TARE_PER_CRATE;
     const net = Math.max(0, gross - tare);
@@ -1114,13 +1124,13 @@ export function mountWorkflow({ db, user, company, companies, workContext, isAdm
   function saveWeighingEntry(event) {
     event.preventDefault();
     if (!selectedEmployee || !activeSession || closingSession) return;
-    const crates = Number(document.getElementById("weigh-crates").value);
+    const crates = selectedCrates();
     const gross = Number(document.getElementById("weigh-gross").value);
     const tare = crates * TARE_PER_CRATE;
     const net = gross - tare;
     const errorBox = document.getElementById("weigh-error");
     errorBox.textContent = "";
-    if (!Number.isInteger(crates) || crates < 1 || crates > 20 || !Number.isFinite(gross) || gross < tare || !Number.isFinite(net)) {
+    if (![1, 2].includes(crates) || !Number.isFinite(gross) || gross < tare || !Number.isFinite(net)) {
       errorBox.textContent = "El peso de balanza debe cubrir la tara de las gavetas.";
       return;
     }
@@ -1399,7 +1409,11 @@ export function mountWorkflow({ db, user, company, companies, workContext, isAdm
     const employee = weighingRoster().find((item) => item.id === button?.dataset.weighEmployee);
     if (employee) openWeighDialog(employee);
   });
-  on(document.getElementById("weigh-crates"), "input", saveDraft);
+  on(crateSelector, "change", () => {
+    preferredCrates = selectedCrates();
+    try { localStorage.setItem(cratePreferenceKey, String(preferredCrates)); } catch { /* Keep using the in-memory preference. */ }
+    saveDraft();
+  });
   on(document.getElementById("weigh-gross"), "input", saveDraft);
   on(document.getElementById("close-weigh-dialog"), "click", () => { weighDialog.close(); selectedEmployee = null; });
   on(document.getElementById("cancel-weigh"), "click", () => { weighDialog.close(); selectedEmployee = null; });
