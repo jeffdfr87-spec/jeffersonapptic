@@ -68,3 +68,54 @@ async function loadLogo() {
   return canvas.toDataURL("image/png");
 }
 
+export async function downloadPayments(format, report, money, pounds) {
+  const { rows, totals, rate, date, selection, creator } = report;
+  const filename = `pagos-fabimar-${date}`;
+  const columns = ["Persona", "ID", "Libras netas", "Importe (USD)", "Pagado (USD)", "Saldo (USD)"];
+  const entries = rows.map(({ name, id, weight, due, paid, balance }) => [name, id, weight, due, paid, balance]);
+  const allRows = [...entries, ["Total", "", ...totals]];
+  const generated = new Date().toLocaleString("es-EC", { timeZone: "America/Guayaquil" });
+  const metadata = [["Jornada", date], ["Pesadas", selection], ["Tarifa por libra", money(rate) + " USD"], ["Generado por", creator], ["Fecha y hora (Ecuador)", generated]];
+  if (format === "xlsx") {
+    const { utils, writeFileXLSX } = await import("https://cdn.sheetjs.com/xlsx-0.20.3/package/xlsx.mjs");
+    const workbook = utils.book_new();
+    const data = allRows.map(([name, id, weight, ...amounts]) => [name, id, weight, ...amounts.map((cents) => cents == null ? null : cents / 100)]);
+    const sheet = utils.aoa_to_sheet([columns, ...data]);
+    sheet["!cols"] = [32, 24, 15, 18, 18, 18].map((wch) => ({ wch }));
+    for (let row = 1; row <= data.length; row += 1) {
+      for (let column = 3; column <= 5; column += 1) {
+        const cell = sheet[utils.encode_cell({ r: row, c: column })];
+        if (cell) cell.z = '"$ " #,##0.00';
+      }
+    }
+    utils.book_append_sheet(workbook, sheet, "Pagos");
+    const info = utils.aoa_to_sheet(metadata);
+    info["!cols"] = [{ wch: 25 }, { wch: 55 }];
+    utils.book_append_sheet(workbook, info, "Datos del informe");
+    writeFileXLSX(workbook, filename + ".xlsx");
+    return;
+  }
+  const [{ jsPDF }, { autoTable }, logo] = await Promise.all([
+    import("https://esm.sh/jspdf@4.2.1"),
+    import("https://esm.sh/jspdf-autotable@5.0.7"),
+    loadLogo()
+  ]);
+  const pdf = new jsPDF({ orientation: "landscape" });
+  pdf.setProperties({ title: "Fabimar · Pagos de la jornada", author: creator });
+  autoTable(pdf, {
+    margin: { top: 36 },
+    head: [columns],
+    body: allRows.map(([name, id, weight, ...amounts]) => [name, id, pounds(weight), ...amounts.map(money)]),
+    headStyles: { fillColor: [27, 45, 72] },
+    didDrawPage() {
+      pdf.addImage(logo, "PNG", 14, 8, 21, 21);
+      pdf.setFontSize(16);
+      pdf.text("Fabimar · Pagos de la jornada", 40, 15);
+      pdf.setFontSize(9);
+      pdf.text(`${date} | ${selection} | ${money(rate)} por libra`, 40, 22);
+      pdf.text(`Generado por ${creator} · ${generated} (Ecuador)`, 40, 28);
+    }
+  });
+  pdf.save(filename + ".pdf");
+}
+
