@@ -13,7 +13,7 @@
     <link rel="stylesheet" href="./styles.css?v=jornada-fija-20261211">
     <script defer src="./qr-generator.js"></script>
     <script defer src="./qr-reader.js"></script>
-    <script type="module" src="./app.js?v=continuar-pesada"></script>
+    <script type="module" src="./app.js?v=eventos-pesadas"></script>
   </head>
   <body>
     <main id="auth-view" class="auth-screen">
@@ -114,6 +114,7 @@
           <button class="nav-link" data-view="consultation" type="button"><span class="nav-icon">☷</span> Registros</button>
           <button class="nav-link" data-view="nomina" type="button"><span class="nav-icon">♙</span> NOMINA <span id="nomina-count" class="nav-count">0</span></button>
           <button class="nav-link" data-view="weighings" type="button"><span class="nav-icon">⚖</span> Pesadas</button>
+          <button id="events-nav" class="nav-link" data-view="events" type="button" hidden><span class="nav-icon">◷</span> Eventos</button>
           <button id="admin-nav" class="nav-link" data-view="admin" type="button" hidden><span class="nav-icon">⚙</span> Administración <span id="pending-count" class="nav-count">0</span></button>
         </nav>
         <div class="sidebar-bottom">
@@ -312,7 +313,7 @@
               <div class="heading-actions"><button id="create-session" class="button button-primary" type="button"><span class="plus">＋</span> Crear pesada</button><button id="close-session" class="button button-secondary" type="button" hidden>Cerrar pesada</button></div>
             </div>
             <section id="session-summary" class="session-summary" hidden>
-              <div><span class="panel-kicker">PESADA ABIERTA</span><strong id="session-number">N.º —</strong><span id="session-detail"></span></div>
+              <div><span class="panel-kicker">PESADA ABIERTA</span><strong id="session-number">N.º —</strong><span id="session-detail"></span><button id="open-active-detail" class="text-button" type="button">Ver detalle</button></div>
               <p id="weighing-sync" role="status"></p>
             </section>
             <section id="weighing-workspace" class="weighing-workspace" hidden>
@@ -326,7 +327,8 @@
               </section>
             </section>
             <section class="panel records-panel full-records-panel">
-              <div class="records-toolbar"><div><span class="panel-kicker">JORNADA ACTUAL</span><h2>Pesadas del día</h2></div><div class="toolbar-right">
+              <div class="records-toolbar"><div><span class="panel-kicker">JORNADA ACTUAL</span><h2 id="weighing-history-title">Pesadas del día</h2></div><div class="toolbar-right">
+  <label id="weighing-history-date-label" hidden>Fecha <input id="weighing-history-date" type="date"></label>
   <label>Pesada <select id="daily-session-filter"><option value="">Todas las pesadas</option></select></label>
   <button id="daily-rate-button" class="button button-secondary" type="button" hidden>Contador</button>
   <button id="pay-search-button" class="button button-secondary" type="button" hidden>Consulta de pagos</button>
@@ -360,6 +362,17 @@
               </form>
               <p id="consultation-status" class="consultation-status" role="status"></p>
               <div class="table-scroll"><table><thead><tr><th>PERIODO</th><th>PERSONA</th><th>CÉDULA</th><th>PESAJES</th><th>LIBRAS NETAS</th><th>DETALLE</th></tr></thead><tbody id="consultation-rows"></tbody></table></div>
+            </section>
+          </section>
+
+          <section id="view-events" class="page-view" hidden>
+            <div class="page-heading"><h1>Eventos de <em>pesadas</em></h1></div>
+            <section class="panel records-panel">
+              <p id="weighing-events-status" role="status"></p>
+              <div class="table-scroll"><table>
+                <thead><tr><th>FECHA Y HORA</th><th>PESADA</th><th>ACCIÓN</th><th>ADMINISTRADOR</th><th>ANTES</th><th>DESPUÉS</th><th>MOTIVO</th></tr></thead>
+                <tbody id="weighing-events-rows"></tbody>
+              </table></div>
             </section>
           </section>
 
@@ -426,13 +439,27 @@
       <p id="weighing-detail-context"></p>
       <p id="weighing-detail-total" role="status"></p>
       <div class="table-scroll"><table>
-        <thead><tr><th>PERSONA</th><th>CÉDULA</th><th>GAVETAS</th><th>BRUTO</th><th>TARA</th><th>NETO</th></tr></thead>
+        <thead><tr><th>PERSONA</th><th>CÉDULA</th><th>GAVETAS</th><th>BRUTO</th><th>TARA</th><th>NETO</th><th id="weighing-detail-actions" hidden>ACCIONES</th></tr></thead>
         <tbody id="weighing-detail-rows"></tbody>
       </table></div>
       <form method="dialog">
         <button class="button button-secondary">Cerrar</button>
+        <button id="remove-whole-weighing" type="button" class="button button-secondary" hidden>Eliminar pesada</button>
         <button id="continue-weighing" type="button" class="button button-primary" hidden>Continuar pesando</button>
       </form>
+    </dialog>
+
+    <dialog id="audit-weighing-dialog" class="record-dialog" aria-labelledby="audit-weighing-title" style="padding: 1.25rem">
+      <h2 id="audit-weighing-title"></h2>
+      <p id="audit-weighing-context"></p>
+      <form id="audit-weighing-form" class="consultation-filters">
+        <label id="audit-crates-label">Gavetas <input id="audit-crates" type="number" min="1" max="20" step="1"></label>
+        <label id="audit-gross-label">Peso bruto (lb) <input id="audit-gross" type="number" min="0.1" max="5000" step="0.1"></label>
+        <label>Motivo <input id="audit-reason" type="text" maxlength="300" required></label>
+        <button class="button button-primary" type="submit">Confirmar</button>
+      </form>
+      <p id="audit-weighing-error" role="alert"></p>
+      <form method="dialog"><button class="button button-secondary">Cancelar</button></form>
     </dialog>
 
     <dialog id="daily-rate-dialog" class="record-dialog" aria-labelledby="daily-rate-title" style="padding: 1.25rem">
