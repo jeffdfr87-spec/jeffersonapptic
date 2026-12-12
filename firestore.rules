@@ -46,6 +46,12 @@ rules_version = '2';
 //   numero, releasedBy, claimable; claimed slots add
 //   claimedBySessionId and become permanently non-claimable.
 //
+// weighingRates/{date}
+//   cents, updatedBy, updatedAt
+//
+// weighingPayments/{date}/receipts/{receiptId}
+//   employeeId, cents, createdBy, createdAt; immutable after creation.
+//
 // weighingSessions/{sessionId}
 //   numero, companyId, fecha, turno, status, createdBy, createdAt, updatedAt;
 //   closedBy and closedAt are added together when status becomes 'closed' or
@@ -912,6 +918,63 @@ service cloud.firestore {
       allow delete: if false;
     }
 
+    match /weighingRates/{date} {
+      allow get, list: if isAdmin();
+
+      allow create: if isAdmin()
+        && validDate(date)
+        && request.resource.data.keys().hasAll([
+          'cents', 'updatedBy', 'updatedAt'
+        ])
+        && request.resource.data.keys().hasOnly([
+          'cents', 'updatedBy', 'updatedAt'
+        ])
+        && request.resource.data.cents is int
+        && request.resource.data.cents >= 0
+        && request.resource.data.cents <= 100000
+        && request.resource.data.updatedBy == request.auth.uid
+        && request.resource.data.updatedAt == request.time;
+
+      allow update: if isAdmin()
+        && validDate(date)
+        && request.resource.data.keys().hasAll([
+          'cents', 'updatedBy', 'updatedAt'
+        ])
+        && request.resource.data.keys().hasOnly([
+          'cents', 'updatedBy', 'updatedAt'
+        ])
+        && request.resource.data.cents is int
+        && request.resource.data.cents >= 0
+        && request.resource.data.cents <= 100000
+        && request.resource.data.updatedBy == request.auth.uid
+        && request.resource.data.updatedAt == request.time;
+
+      allow delete: if false;
+    }
+
+    match /weighingPayments/{date}/receipts/{receiptId} {
+      allow read: if isAdmin() && validDate(date);
+
+      allow create: if isAdmin()
+        && validDate(date)
+        && validId(receiptId)
+        && request.resource.data.keys().hasAll([
+          'employeeId', 'cents', 'createdBy', 'createdAt'
+        ])
+        && request.resource.data.keys().hasOnly([
+          'employeeId', 'cents', 'createdBy', 'createdAt'
+        ])
+        && validId(request.resource.data.employeeId)
+        && exists(employeePath(request.resource.data.employeeId))
+        && request.resource.data.cents is int
+        && request.resource.data.cents >= 1
+        && request.resource.data.cents <= 1000000000
+        && request.resource.data.createdBy == request.auth.uid
+        && request.resource.data.createdAt == request.time;
+
+      allow update, delete: if false;
+    }
+
     match /weighingSessions/{sessionId} {
       allow read: if canReadOwned(resource.data);
 
@@ -1029,3 +1092,4 @@ service cloud.firestore {
     }
   }
 }
+
