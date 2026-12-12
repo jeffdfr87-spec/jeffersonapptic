@@ -174,11 +174,11 @@ export function mountWorkflow({ db, user, company, companies, workContext, isAdm
     const reference = collection(db, "employees");
     const constraints = [];
     if (!appAdmin) constraints.push(where("createdBy", "==", user.uid));
-    if (!appAdmin && selectedCompanyId !== DEFAULT_COMPANY_ID) constraints.push(where("companyId", "==", selectedCompanyId));
+
     const employeeQuery = constraints.length ? query(reference, ...constraints) : reference;
     unsubscribers.push(onSnapshot(employeeQuery, (snapshot) => {
       employees = snapshot.docs.map((item) => ({ id: item.id, ...item.data() }))
-        .filter((item) => appAdmin || (item.companyId ?? DEFAULT_COMPANY_ID) === selectedCompanyId)
+
         .sort((a, b) => fullName(a).localeCompare(fullName(b), "es"));
       document.getElementById("nomina-count").textContent = employees.filter((item) => item.activo !== false).length;
       renderEmployeeTable();
@@ -907,7 +907,7 @@ export function mountWorkflow({ db, user, company, companies, workContext, isAdm
     qr.addData(qrPrefix + employee.id);
     qr.make();
     document.getElementById("card-name").textContent = fullName(employee);
-    document.getElementById("card-company").textContent = companyName(employee.companyId);
+
     document.getElementById("card-id").textContent = "ID: " + employee.id;
     document.getElementById("card-qr").src = qr.createDataURL(5, 20);
     card.showModal();
@@ -924,10 +924,10 @@ export function mountWorkflow({ db, user, company, companies, workContext, isAdm
   function useScannedCode(value) {
     const code = value.trim();
     const employee = code.startsWith(qrPrefix)
-      ? ownedEmployees().find((item) => !item.retirado && item.id === code.slice(qrPrefix.length))
+      ? employees.find((item) => item.createdBy === user.uid && item.activo !== false && !item.retirado && item.id === code.slice(qrPrefix.length))
       : null;
     if (!activeSession || !employee) {
-      scanStatus.textContent = "El QR no corresponde a una persona activa de tu nómina en esta empresa.";
+      scanStatus.textContent = "El QR no corresponde a una persona activa de tu nómina.";
       return;
     }
     stopScanner();
