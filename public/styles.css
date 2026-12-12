@@ -496,3 +496,69 @@ button:disabled { cursor: wait; opacity: .65; }
 .credential-body img { display: block; width: 100%; height: auto; image-rendering: pixelated; }
 .credential-actions { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 8px; margin-top: 16px; }
 
+/* Keep wide tables inside their panels rather than widening the app. */
+.weighing-workspace { grid-template-columns: minmax(0, 1fr); }
+.weighing-workspace > .panel, #view-weighings .records-panel { min-width: 0; }
+.table-scroll { max-width: 100%; overscroll-behavior-x: contain; }
+#view-weighings .toolbar-right { min-width: 0; flex-wrap: wrap; }
+#view-weighings .toolbar-right > label { min-width: 0; max-width: 100%; }
+#daily-session-filter { max-width: 100%; }
+
+.record-dialog.scanner-dialog {
+  box-sizing: border-box;
+  width: min(490px, calc(100% - 24px));
+  max-width: calc(100% - 24px);
+  max-height: calc(100% - 24px);
+  max-height: calc(100dvh - 24px);
+  padding: clamp(12px, 4vw, 20px);
+  overflow: auto;
+}
+.scanner-header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+.scanner-header h2 { margin: 0; font-size: clamp(1.05rem, 4.5vw, 1.35rem); }
+.scanner-dialog #scan-status { margin: 8px 0; }
+.scanner-dialog video {
+  display: block;
+  width: 100%;
+  height: clamp(120px, 42vh, 360px);
+  height: min(42dvh, 360px);
+  object-fit: contain;
+  border-radius: 8px;
+  background: #122037;
+}
+.scanner-form { display: grid; gap: 6px; margin-top: 12px; }
+.scanner-input { display: flex; flex-wrap: wrap; gap: 8px; }
+.scanner-input input {
+  box-sizing: border-box;
+  flex: 1 1 140px;
+  width: 100%;
+  min-width: 0;
+  min-height: 44px;
+  padding: 8px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  font-size: 16px;
+}
+.scanner-dialog .button { min-height: 44px; }
+#scan-form .button { flex: 1 0 auto; }
+
+@media (max-width: 720px) {
+  #view-weighings .toolbar-right .search-box { flex: 1 0 100%; width: 100%; }
+  #view-weighings .search-box input { min-width: 0; font-size: 16px; }
+  #view-weighings .toolbar-right .button, .mobile-weighing-roster .button { min-height: 44px; }
+  .mobile-weighing-roster table, .mobile-weighing-roster tbody { display: block; white-space: normal; }
+  .mobile-weighing-roster thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  #weigh-employee-rows tr {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto;
+    gap: 5px 8px;
+    align-items: center;
+    padding: 10px 0;
+    border-bottom: 1px solid var(--line);
+  }
+  #weigh-employee-rows td { min-width: 0; padding: 0; border: 0; overflow-wrap: anywhere; }
+  #weigh-employee-rows td:nth-child(3) { font-size: 11px; }
+  #weigh-employee-rows td:nth-child(4) { font-size: 13px; white-space: normal; }
+  #weigh-employee-rows td:nth-child(5) { grid-column: 3; grid-row: 1 / 3; }
+  #weigh-employee-rows .empty-row { grid-column: 1 / -1; }
+}
+
