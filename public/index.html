@@ -13,7 +13,7 @@
     <link rel="stylesheet" href="./styles.css?v=jornada-fija-20261211">
     <script defer src="./qr-generator.js"></script>
     <script defer src="./qr-reader.js"></script>
-    <script type="module" src="./app.js?v=eventos-pesadas"></script>
+    <script type="module" src="./app.js?v=recuperacion-pesadas"></script>
   </head>
   <body>
     <main id="auth-view" class="auth-screen">
@@ -114,6 +114,7 @@
           <button class="nav-link" data-view="consultation" type="button"><span class="nav-icon">☷</span> Registros</button>
           <button class="nav-link" data-view="nomina" type="button"><span class="nav-icon">♙</span> NOMINA <span id="nomina-count" class="nav-count">0</span></button>
           <button class="nav-link" data-view="weighings" type="button"><span class="nav-icon">⚖</span> Pesadas</button>
+          <button id="recovery-nav" class="nav-link" data-view="recovery" type="button" hidden><span class="nav-icon">↶</span> Recuperación</button>
           <button id="events-nav" class="nav-link" data-view="events" type="button" hidden><span class="nav-icon">◷</span> Eventos</button>
           <button id="admin-nav" class="nav-link" data-view="admin" type="button" hidden><span class="nav-icon">⚙</span> Administración <span id="pending-count" class="nav-count">0</span></button>
         </nav>
@@ -362,6 +363,17 @@
               </form>
               <p id="consultation-status" class="consultation-status" role="status"></p>
               <div class="table-scroll"><table><thead><tr><th>PERIODO</th><th>PERSONA</th><th>CÉDULA</th><th>PESAJES</th><th>LIBRAS NETAS</th><th>DETALLE</th></tr></thead><tbody id="consultation-rows"></tbody></table></div>
+            </section>
+          </section>
+
+          <section id="view-recovery" class="page-view" hidden>
+            <div class="page-heading"><h1>Recuperación</h1></div>
+            <section class="panel records-panel">
+              <p id="recovery-archive-status" role="status"></p>
+              <div class="table-scroll"><table>
+                <thead><tr><th>TIPO</th><th>REGISTRO</th><th>FECHA DE RETIRO</th><th>MOTIVO</th><th>DATOS CONSERVADOS</th></tr></thead>
+                <tbody id="recovery-archive-rows"></tbody>
+              </table></div>
             </section>
           </section>
 
