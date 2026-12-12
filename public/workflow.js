@@ -941,6 +941,22 @@ export function mountWorkflow({ db, user, company, companies, workContext, isAdm
   }
 
   const card = document.getElementById("employee-card");
+  const credentialDownload = document.getElementById("download-credential-pdf");
+  credentialDownload.hidden = !appAdmin;
+  let credential;
+  on(credentialDownload, "click", async () => {
+    if (!appAdmin || !credential) return;
+    const current = credential;
+    credentialDownload.disabled = true;
+    try {
+      const { downloadCredential } = await import("./consultation-export.js?v=carnet");
+      if (!disposed) await downloadCredential(current);
+    } catch {
+      if (!disposed) toast("No se pudo descargar la credencial.", true);
+    } finally {
+      credentialDownload.disabled = false;
+    }
+  });
   const scanner = document.getElementById("employee-scanner");
   const video = document.getElementById("scan-video");
   const scanStatus = document.getElementById("scan-status");
@@ -956,7 +972,8 @@ export function mountWorkflow({ db, user, company, companies, workContext, isAdm
     qr.make();
     document.getElementById("card-name").textContent = fullName(employee);
 
-    document.getElementById("card-id").textContent = "ID: " + employee.id;
+    document.getElementById("card-id").textContent = employee.id;
+    credential = { id: employee.id, name: fullName(employee), qr };
     document.getElementById("card-qr").src = qr.createDataURL(5, 20);
     card.showModal();
   }
