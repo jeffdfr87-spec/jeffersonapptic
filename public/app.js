@@ -24,7 +24,7 @@ import {
   where
 } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
 import { firebaseConfig } from "./firebase-config.js";
-import { mountWorkflow } from "./workflow.js?v=gavetas-cero";
+import { mountWorkflow } from "./workflow.js?v=web-actualizada";
 import { getFunctions, httpsCallable } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-functions.js";
 
 const app = initializeApp(firebaseConfig);
