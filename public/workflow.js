@@ -131,7 +131,30 @@ export function mountWorkflow({ db, user, company, companies, workContext, isAdm
 
   const currentCompany = () => company;
   const fullName = (employee) => [employee?.nombres, employee?.apellidos].filter(Boolean).join(" ").trim();
-  const ownedEmployees = () => employees.filter((item) => item.createdBy === user.uid && (item.companyId ?? DEFAULT_COMPANY_ID) === selectedCompanyId && item.activo !== false);
+  let sharedRoster = [];
+  let stopSharedRoster;
+  let rosterStatus = "";
+  const weighingRoster = () => (appAdmin ? employees : sharedRoster)
+    .filter((item) => item.activo === true && !item.retirado);
+
+  function observeWeighingRoster() {
+    stopSharedRoster?.();
+    stopSharedRoster = null;
+    sharedRoster = [];
+    rosterStatus = "";
+    if (appAdmin || !activeSession) return;
+    rosterStatus = "Cargando nómina…";
+    const source = query(collection(db, "employees"), where("activo", "==", true));
+    stopSharedRoster = onSnapshot(source, (snapshot) => {
+      sharedRoster = snapshot.docs.map((item) => ({ id: item.id, ...item.data() }))
+        .sort((a, b) => fullName(a).localeCompare(fullName(b), "es"));
+      rosterStatus = "";
+      renderAssignedEmployees();
+    }, () => {
+      rosterStatus = "No se pudo cargar la nómina.";
+      renderAssignedEmployees();
+    });
+  }
   const sessionEntriesPath = (sessionId) => collection(db, "weighings", sessionId, "entries");
   const appAdmin = isAdmin === true;
   const rootAdmin = isRootAdmin === true;
@@ -254,6 +277,8 @@ export function mountWorkflow({ db, user, company, companies, workContext, isAdm
     const changed = activeSession?.id !== ownOpen?.id;
     activeSession = ownOpen;
     if (changed) {
+      document.getElementById("weigh-employee-search").value = "";
+      observeWeighingRoster();
       startActiveEntryListener(activeSession);
       observeHistoryEntries();
     }
@@ -359,13 +384,13 @@ export function mountWorkflow({ db, user, company, companies, workContext, isAdm
   function renderAssignedEmployees() {
     const tbody = document.getElementById("weigh-employee-rows");
     if (!tbody) return;
-    const list = ownedEmployees();
+    const list = weighingRoster();
     const search = (document.getElementById("weigh-employee-search")?.value || "").trim().toLocaleLowerCase("es-EC");
     const totals = employeeTotalsInSession();
     const visible = list.filter((item) => `${item.nombres} ${item.apellidos} ${item.cedula}`.toLocaleLowerCase("es-EC").includes(search));
     document.getElementById("assigned-count").textContent = `${list.length} ${list.length === 1 ? "persona" : "personas"}`;
     if (!visible.length) {
-      tbody.innerHTML = `<tr><td class="empty-row" colspan="5">${list.length ? "No se encontraron personas." : "No hay personas activas en tu nómina."}</td></tr>`;
+      tbody.innerHTML = `<tr><td class="empty-row" colspan="5">${rosterStatus || (list.length ? "No se encontraron personas." : "No hay personas activas en la nómina.")}</td></tr>`;
       return;
     }
     tbody.innerHTML = visible.map((item) => `<tr><td class="employee-name-cell">${escapeHtml(item.nombres)}</td><td class="employee-name-cell">${escapeHtml(item.apellidos)}</td><td class="employee-cedula-cell">${escapeHtml(item.cedula)}</td><td class="cumulative-cell">${number(totals.get(item.id) || 0, 1)} lb</td><td><button class="button button-primary button-small" data-weigh-employee="${escapeHtml(item.id)}" ${!activeSession ? "disabled" : ""}>Pesar</button></td></tr>`).join("");
@@ -924,10 +949,10 @@ export function mountWorkflow({ db, user, company, companies, workContext, isAdm
   function useScannedCode(value) {
     const code = value.trim();
     const employee = code.startsWith(qrPrefix)
-      ? employees.find((item) => item.createdBy === user.uid && item.activo !== false && !item.retirado && item.id === code.slice(qrPrefix.length))
+      ? weighingRoster().find((item) => item.id === code.slice(qrPrefix.length))
       : null;
     if (!activeSession || !employee) {
-      scanStatus.textContent = "El QR no corresponde a una persona activa de tu nómina.";
+      scanStatus.textContent = "El QR no corresponde a una persona activa de la nómina.";
       return;
     }
     stopScanner();
@@ -1298,7 +1323,7 @@ export function mountWorkflow({ db, user, company, companies, workContext, isAdm
   on(document.getElementById("weigh-employee-search"), "input", renderAssignedEmployees);
   on(document.getElementById("weigh-employee-rows"), "click", (event) => {
     const button = event.target.closest("[data-weigh-employee]");
-    const employee = employees.find((item) => item.id === button?.dataset.weighEmployee);
+    const employee = weighingRoster().find((item) => item.id === button?.dataset.weighEmployee);
     if (employee) openWeighDialog(employee);
   });
   on(document.getElementById("weigh-crates"), "input", updateWeighPreview);
@@ -1442,6 +1467,7 @@ export function mountWorkflow({ db, user, company, companies, workContext, isAdm
 
   return () => {
     disposed = true;
+    stopSharedRoster?.();
     payments.stop();
     stopDetail?.();
     if (detailDialog.open) detailDialog.close();
