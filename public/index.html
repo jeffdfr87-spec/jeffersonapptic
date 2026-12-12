@@ -10,10 +10,10 @@
     <link rel="icon" type="image/png" sizes="16x16" href="/assets/favicon-16.png">
     <link rel="apple-touch-icon" href="/assets/apple-touch-icon.png">
     <link rel="manifest" href="/manifest.webmanifest">
-    <link rel="stylesheet" href="./styles.css?v=jornada-fija-20261211">
+    <link rel="stylesheet" href="./styles.css?v=carnet-pdf">
     <script defer src="./qr-generator.js"></script>
     <script defer src="./qr-reader.js"></script>
-    <script type="module" src="./app.js?v=recuperacion-pesadas"></script>
+    <script type="module" src="./app.js?v=carnet-pdf"></script>
   </head>
   <body>
     <main id="auth-view" class="auth-screen">
@@ -511,19 +511,25 @@
       <form method="dialog"><button class="button button-secondary">Cerrar</button></form>
     </dialog>
 
-    <dialog id="employee-card" class="record-dialog" aria-label="Carnet del personal">
-      <div style="padding: 1.25rem">
-        <div style="display: grid; grid-template-columns: minmax(0, 1fr) minmax(90px, 38%); gap: 1rem; align-items: center">
-          <div style="overflow-wrap: anywhere">
-            <img src="/assets/fabimar-logo.webp" alt="Fabimar" width="50" height="50">
+    <dialog id="employee-card" class="record-dialog credential-dialog" aria-label="Credencial del personal">
+      <article class="credential-card">
+        <header class="credential-brand">
+          <img src="/assets/fabimar-logo.webp" alt="" width="46" height="46">
+          <div><strong>FABIMAR</strong><small>CREDENCIAL DE PERSONAL</small></div>
+        </header>
+        <div class="credential-body">
+          <div class="credential-person">
             <h2 id="card-name"></h2>
-
+            <span class="credential-id-label">ID DE PERSONAL</span>
             <p id="card-id"></p>
           </div>
-          <img id="card-qr" alt="QR del carnet" style="width: 100%; height: auto; image-rendering: pixelated">
+          <img id="card-qr" alt="QR para registrar pesajes">
         </div>
-        <form method="dialog"><button class="button button-secondary">Cerrar</button></form>
-      </div>
+      </article>
+      <form method="dialog" class="credential-actions">
+        <button class="button button-secondary">Cerrar</button>
+        <button id="download-credential-pdf" class="button button-primary" type="button" hidden>Descargar PDF</button>
+      </form>
     </dialog>
     <dialog id="employee-scanner" class="record-dialog" aria-label="Escanear carnet">
       <div style="padding: 1.25rem">
