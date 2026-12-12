@@ -10,10 +10,10 @@
     <link rel="icon" type="image/png" sizes="16x16" href="/assets/favicon-16.png">
     <link rel="apple-touch-icon" href="/assets/apple-touch-icon.png">
     <link rel="manifest" href="/manifest.webmanifest">
-    <link rel="stylesheet" href="./styles.css?v=gavetas-preferencia">
+    <link rel="stylesheet" href="./styles.css?v=gavetas-cero">
     <script defer src="./qr-generator.js"></script>
     <script defer src="./qr-reader.js"></script>
-    <script type="module" src="./app.js?v=gavetas-preferencia"></script>
+    <script type="module" src="./app.js?v=gavetas-cero"></script>
   </head>
   <body>
     <main id="auth-view" class="auth-screen">
@@ -465,7 +465,7 @@
       <h2 id="audit-weighing-title"></h2>
       <p id="audit-weighing-context"></p>
       <form id="audit-weighing-form" class="consultation-filters">
-        <label id="audit-crates-label">Gavetas <input id="audit-crates" type="number" min="1" max="20" step="1"></label>
+        <label id="audit-crates-label">Gavetas <input id="audit-crates" type="number" min="0" max="20" step="1"></label>
         <label id="audit-gross-label">Peso bruto (lb) <input id="audit-gross" type="number" min="0.1" max="5000" step="0.1"></label>
         <label>Motivo <input id="audit-reason" type="text" maxlength="300" required></label>
         <button class="button button-primary" type="submit">Confirmar</button>
@@ -554,6 +554,7 @@
         <div class="form-grid weigh-input-grid">
           <fieldset id="weigh-crates" class="crate-selector">
             <legend>Gavetas pesadas</legend>
+            <label><input type="radio" name="weigh-crates" value="0"> 0 gavetas</label>
             <label><input type="radio" name="weigh-crates" value="1" checked> 1 gaveta</label>
             <label><input type="radio" name="weigh-crates" value="2"> 2 gavetas</label>
           </fieldset>
