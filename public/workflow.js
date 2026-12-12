@@ -906,17 +906,17 @@ export function mountWorkflow({ db, user, company, companies, workContext, isAdm
     readOutbox();
     const canClose = () => outboxReadable && ![...pendingEntries.values()].some((item) => item.sessionId === session.id);
     if (!canClose()) return renderSessionControls();
-    if (!window.confirm(`¿Cerrar la pesada N.º ${session.numero}? Si no tiene libras, se liberará el número.`)) return;
+    if (!window.confirm(`¿Cerrar la pesada N.º ${session.numero}? Si no tiene pesajes registrados, se liberará el número.`)) return;
     closingSession = true;
     renderSessionControls();
     try {
       const sessionRef = doc(db, "weighingSessions", session.id);
-      const positives = await getDocsFromServer(query(sessionEntriesPath(session.id), where("netLb", ">", 0), limit(1)));
+      const recorded = await getDocsFromServer(query(sessionEntriesPath(session.id), limit(1)));
       const discarded = await runTransaction(db, async (tx) => {
         const current = await tx.get(sessionRef);
         readOutbox();
         if (!canClose() || !current.exists() || current.data().status !== "open") throw new Error("La pesada no puede cerrarse");
-        const empty = positives.empty && !current.data().positiveEntryId;
+        const empty = recorded.empty && !current.data().positiveEntryId;
         tx.update(sessionRef, {
           status: empty ? "void" : "closed",
           closedBy: user.uid,
@@ -930,7 +930,7 @@ export function mountWorkflow({ db, user, company, companies, workContext, isAdm
         }
         return empty;
       });
-      toast(discarded ? "Pesada sin libras descartada. Número disponible." : "Pesada cerrada y guardada en el historial.");
+      toast(discarded ? "Pesada sin registros descartada. Número disponible." : "Pesada cerrada y guardada en el historial.");
     } catch (error) {
       console.error("No se pudo cerrar la pesada", error);
       toast("No se pudo cerrar la pesada.", true);
@@ -1513,6 +1513,12 @@ export function mountWorkflow({ db, user, company, companies, workContext, isAdm
         const before = snapshot.data();
         if (!before || before.removed || before.status === "void" || before.auditEventId !== expectedEventId) {
           throw new Error("La pesada cambió. Vuelve a abrir el detalle.");
+        }
+        if (action === "edit-entry" && before.netLb === 0 && net > 0) {
+          const parent = (await transaction.get(doc(db, "weighingSessions", sessionId))).data();
+          if (parent?.status === "open" && !parent.positiveEntryId) {
+            throw new Error("Cierra la pesada antes de corregir este pesaje de cero libras.");
+          }
         }
         const changes = action === "edit-entry"
           ? { crateCount: crates, grossLb: gross, tareLb: tare, netLb: net }
