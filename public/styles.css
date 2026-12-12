@@ -639,3 +639,27 @@ body { min-width: 0; }
 .crate-selector label:has(input:checked) { border-color: #a78248; background: #f6efe1; }
 .crate-selector input { flex: none; margin: 0; accent-color: #1b2d48; }
 
+/* Keep labels and operational values readable on small displays. */
+:where(.page-view, .record-dialog, .auth-card) { line-height: 1.45; }
+.page-heading p, .dialog-intro, .login-form label, .field label,
+.session-summary #session-detail, .metric-note, .balance-legend span { font-size: 14px; }
+.button, .heading-actions .button, .dialog-actions .button, .button-small,
+.photo-actions .button, .row-action, .text-button, .nav-link { font-size: 14px; }
+.row-action { min-inline-size: max-content; }
+thead th, .panel-kicker, .eyebrow, .auth-kicker, .record-count, .breadcrumb,
+.status-pill, .metric-top, .metric-foot, .select-wrap, .side-label,
+.contextbar .select-wrap span, .page-footer, .credential-id-label { font-size: 12px; }
+td, .lot-cell, .weight-cell, .employee-cedula-cell, .empty-row { font-size: 14px; }
+.empty-row { font-size: 14px !important; }
+.owner-note, .readonly-label, .user-meta small, .plant-card small { font-size: 12px; }
+.search-box input, .field input, .field select, .login-form input,
+.select-wrap select, .contextbar .date-select-wrap input, .contextbar strong { font-size: 16px; }
+.dialog-head h2, .panel-heading h2, .records-toolbar h2 { font-size: 18px; }
+.crate-selector legend, .crate-selector label, .credential-person p, .form-error { font-size: 14px; }
+#weigh-employee-rows td:nth-child(3), #weigh-employee-rows td:nth-child(4) { font-size: 14px; }
+@media (max-width: 720px) {
+  .nav-link { min-height: 44px; padding-inline: 8px; }
+  .topbar .breadcrumb { gap: 5px; }
+  .crate-selector label { font-size: 13px; }
+}
+
