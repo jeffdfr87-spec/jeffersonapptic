@@ -20,7 +20,11 @@ export function mountPayments({ db, user, workDate, admin, on, getSessions, getE
 
   const rateDoc = (date) => doc(db, "weighingRates", date);
   const receipts = (date) => collection(db, "weighingPayments", date, "receipts");
-  const money = (cents) => cents == null ? "—" : new Intl.NumberFormat("es-EC", { style: "currency", currency: "USD" }).format(cents / 100);
+  const currencyDigits = new Intl.NumberFormat("es-EC", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const money = (cents) => cents == null ? "—" : "$ " + currencyDigits.format(cents / 100);
+  let rateDigits = "";
+  let exportData;
+  const exportButtons = [get("daily-pay-xlsx"), get("daily-pay-pdf")];
   const pounds = (weight) => new Intl.NumberFormat("es-EC", { maximumFractionDigits: 2 }).format(weight);
   let rate;
   let paid;
@@ -56,7 +60,7 @@ export function mountPayments({ db, user, workDate, admin, on, getSessions, getE
 
   function render() {
     if (!active) return;
-    get("daily-rate-label").textContent = rate == null ? "Tarifa sin definir" : rate + " ¢/lb";
+    get("daily-rate-label").textContent = rate == null ? "Tarifa sin definir" : money(rate) + "/lb";
     const selected = filter.value;
     const sessions = getSessions().filter((session) => session.fecha === workDate && session.status === "closed"
       && (!selected || selected === session.id));
@@ -65,6 +69,8 @@ export function mountPayments({ db, user, workDate, admin, on, getSessions, getE
     const body = get("daily-pay-rows");
     const foot = get("daily-pay-total");
     foot.replaceChildren();
+    exportData = null;
+    exportButtons.forEach((button) => { button.disabled = true; });
     if (batches.some((entries) => !Array.isArray(entries))) {
       status.textContent = "El detalle de las pesadas aún no está disponible.";
       body.replaceChildren();
@@ -80,6 +86,10 @@ export function mountPayments({ db, user, workDate, admin, on, getSessions, getE
       return `<tr><td>${escapeHtml(row.name)}<small class="owner-note">${escapeHtml(row.id)}</small></td><td>${pounds(row.weight)}</td><td>${money(row.due)}</td><td>${money(row.paid)}</td><td>${money(row.balance)}</td><td>${action}</td></tr>`;
     }).join("");
     const total = (key) => rows.every((row) => row[key] != null) ? rows.reduce((sum, row) => sum + row[key], 0) : null;
+    if (rows.length) {
+      exportData = { rows, totals: ["weight", "due", "paid", "balance"].map(total), rate, date: workDate, selection: filter.selectedOptions[0]?.textContent, creator: user.email || user.uid };
+      exportButtons.forEach((button) => { button.disabled = false; });
+    }
     if (rows.length) foot.innerHTML = `<tr><th>Total</th><td>${pounds(total("weight"))}</td><td>${money(total("due"))}</td><td>${money(total("paid"))}</td><td>${money(total("balance"))}</td><td></td></tr>`;
   }
 
@@ -93,12 +103,27 @@ export function mountPayments({ db, user, workDate, admin, on, getSessions, getE
   }, () => toast("No se pudieron consultar los pagos.", true));
 
   on(rateButton, "click", () => {
-    rateInput.value = rate ?? "";
+    rateDigits = rate == null ? "" : String(rate);
+    rateInput.value = rateDigits ? money(Number(rateDigits)) : "";
     rateDialog.showModal();
   });
+  on(rateInput, "input", () => {
+    rateDigits = rateInput.value.replace(/[^0-9]/g, "").replace(/^0+(?=\d)/, "");
+    rateInput.value = rateDigits ? money(Number(rateDigits)) : "";
+    rateInput.setCustomValidity(Number(rateDigits) > 100000 ? "La tarifa máxima es $ 1.000,00 por libra." : "");
+  });
+  on(rateDialog, "close", () => rateInput.setCustomValidity(""));
+  exportButtons.forEach((button, index) => on(button, "click", async () => {
+    if (!exportData) return;
+    const report = exportData;
+    try {
+      const { downloadPayments } = await import("./consultation-export.js?v=pagos");
+      if (active) await downloadPayments(index === 0 ? "xlsx" : "pdf", report, money, pounds);
+    } catch { toast("No se pudo exportar el reporte de pagos.", true); }
+  }));
   on(rateForm, "submit", async (event) => {
     event.preventDefault();
-    const cents = rateInput.valueAsNumber;
+    const cents = rateDigits ? Number(rateDigits) : NaN;
     if (!Number.isInteger(cents) || cents < 0 || cents > 100000) return;
     const button = event.submitter;
     button.disabled = true;
