@@ -327,14 +327,14 @@ export function mountWorkflow({ db, user, company, companies, workContext, isAdm
       tbody.innerHTML = visible.map((item) => {
         const mine = item.createdBy === user.uid;
         const adminOwner = appAdmin && !mine ? `<small class="owner-note">${escapeHtml(accessUsers.find((record) => record.id === item.createdBy)?.email || "Otro usuario")}</small>` : "";
-        const actions = mine
+        const actions = mine || appAdmin
           ? `<div class="row-actions">
               <button class="row-action" data-employee-action="edit" data-id="${escapeHtml(item.id)}">Editar</button>
               <button class="row-action" data-employee-action="toggle" data-id="${escapeHtml(item.id)}">${item.activo === false ? "Reactivar" : "Suspender"}</button>
-              <button class="row-action" data-employee-action="remove" data-id="${escapeHtml(item.id)}">Quitar</button>
+              ${appAdmin ? `<button class="row-action" data-employee-action="remove" data-id="${escapeHtml(item.id)}">Quitar</button>` : ""}
             </div>`
-          : appAdmin ? `<button class="row-action" data-employee-action="edit" data-id="${escapeHtml(item.id)}">Editar</button>` : "";
-        return `<tr><td class="employee-name-cell">${escapeHtml(item.nombres)}<small class="owner-note">ID: ${escapeHtml(item.id)}</small></td><td class="employee-name-cell">${escapeHtml(item.apellidos)}${appAdmin ? `<small class="owner-note">${escapeHtml(companyName(item.companyId))}</small>` : ""}${adminOwner}</td><td class="employee-cedula-cell">${escapeHtml(item.cedula)}</td><td>${item.edad == null ? "—" : escapeHtml(item.edad)}</td><td><span class="status-pill ${item.activo === false ? "status-muted" : "status-approved"}">${item.activo === false ? "Suspendido" : "Activo"}</span></td><td>${actions}</td></tr>`;
+          : "";
+        return `<tr><td class="employee-name-cell">${escapeHtml(item.nombres)}<button type="button" class="row-action owner-note" data-employee-action="card" data-id="${escapeHtml(item.id)}">ID: ${escapeHtml(item.id)}</button></td><td class="employee-name-cell">${escapeHtml(item.apellidos)}${appAdmin ? `<small class="owner-note">${escapeHtml(companyName(item.companyId))}</small>` : ""}${adminOwner}</td><td class="employee-cedula-cell">${escapeHtml(item.cedula)}</td><td>${item.edad == null ? "—" : escapeHtml(item.edad)}</td><td><span class="status-pill ${item.activo === false ? "status-muted" : "status-approved"}">${item.activo === false ? "Suspendido" : "Activo"}</span></td><td>${actions}</td></tr>`;
       }).join("");
     }
     document.getElementById("employee-record-count").textContent = `${visible.length} ${visible.length === 1 ? "persona" : "personas"}`;
@@ -879,6 +879,90 @@ export function mountWorkflow({ db, user, company, companies, workContext, isAdm
     }
   }
 
+  const card = document.getElementById("employee-card");
+  const scanner = document.getElementById("employee-scanner");
+  const video = document.getElementById("scan-video");
+  const scanStatus = document.getElementById("scan-status");
+  const scanCode = document.getElementById("scan-code");
+  const qrPrefix = "fabimar:persona:";
+  let scanStream;
+  let scanTimer;
+  let scanRevision = 0;
+
+  function showEmployeeCard(employee) {
+    const qr = globalThis.qrcode(0, "M");
+    qr.addData(qrPrefix + employee.id);
+    qr.make();
+    document.getElementById("card-name").textContent = fullName(employee);
+    document.getElementById("card-company").textContent = companyName(employee.companyId);
+    document.getElementById("card-id").textContent = "ID: " + employee.id;
+    document.getElementById("card-qr").src = qr.createDataURL(5, 20);
+    card.showModal();
+  }
+
+  function stopScanner() {
+    scanRevision += 1;
+    clearInterval(scanTimer);
+    scanStream?.getTracks().forEach((track) => track.stop());
+    scanStream = null;
+    video.srcObject = null;
+  }
+
+  function useScannedCode(value) {
+    const code = value.trim();
+    const employee = code.startsWith(qrPrefix)
+      ? ownedEmployees().find((item) => !item.retirado && item.id === code.slice(qrPrefix.length))
+      : null;
+    if (!activeSession || !employee) {
+      scanStatus.textContent = "El QR no corresponde a una persona activa de tu nómina en esta empresa.";
+      return;
+    }
+    stopScanner();
+    scanner.close();
+    openWeighDialog(employee);
+  }
+
+  async function startScanner() {
+    if (!activeSession || scanner.open) return;
+    const revision = ++scanRevision;
+    scanCode.value = "";
+    scanStatus.textContent = "Apunta la cámara al QR del carnet.";
+    scanner.showModal();
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: "environment" } }, audio: false });
+      if (disposed || revision !== scanRevision || !scanner.open) {
+        stream.getTracks().forEach((track) => track.stop());
+        return;
+      }
+      scanStream = stream;
+      video.srcObject = stream;
+      const canvas = document.createElement("canvas");
+      const context = canvas.getContext("2d", { willReadFrequently: true });
+      let lastCode = "";
+      scanTimer = setInterval(() => {
+        if (!scanner.open || !video.videoWidth || video.readyState < 2) return;
+        const scale = Math.min(1, 640 / Math.max(video.videoWidth, video.videoHeight));
+        canvas.width = Math.round(video.videoWidth * scale);
+        canvas.height = Math.round(video.videoHeight * scale);
+        context.drawImage(video, 0, 0, canvas.width, canvas.height);
+        const frame = context.getImageData(0, 0, canvas.width, canvas.height);
+        const code = globalThis.jsQR(frame.data, frame.width, frame.height, { inversionAttempts: "dontInvert" })?.data;
+        if (code && code !== lastCode) useScannedCode(code);
+        lastCode = code;
+      }, 200);
+    } catch {
+      if (scanner.open && revision === scanRevision) scanStatus.textContent = "No se pudo abrir la cámara. Puedes usar un lector QR externo.";
+    }
+  }
+
+  on(document.getElementById("scan-employee"), "click", startScanner);
+  on(scanner, "close", stopScanner);
+  on(document.getElementById("scan-form"), "submit", (event) => {
+    if (event.submitter?.getAttribute("formmethod") === "dialog") return;
+    event.preventDefault();
+    useScannedCode(scanCode.value);
+  });
+
   function openWeighDialog(employee) {
     if (!activeSession) return;
     selectedEmployee = employee;
@@ -1177,13 +1261,15 @@ export function mountWorkflow({ db, user, company, companies, workContext, isAdm
     if (!button) return;
     const employee = employees.find((item) => item.id === button.dataset.id);
     if (!employee) return;
+    if (button.dataset.employeeAction === "card") return showEmployeeCard(employee);
     if (button.dataset.employeeAction === "edit" && (appAdmin || employee.createdBy === user.uid)) {
       showEmployeeDialog(employee);
       return;
     }
-    if (employee.createdBy !== user.uid) return;
+    if (!appAdmin && employee.createdBy !== user.uid) return;
     if (["toggle", "remove"].includes(button.dataset.employeeAction)) {
       const remove = button.dataset.employeeAction === "remove";
+      if (remove && !appAdmin) return;
       const next = !remove && employee.activo === false;
       if (remove && !window.confirm(`¿Quitar a ${fullName(employee)} de la nómina? Se conservará su historial.`)) return;
       try {
@@ -1279,6 +1365,9 @@ export function mountWorkflow({ db, user, company, companies, workContext, isAdm
 
   return () => {
     disposed = true;
+    stopScanner();
+    if (scanner.open) scanner.close();
+    if (card.open) card.close();
     clearInterval(syncTimer);
     if (activeEntriesUnsubscribe) activeEntriesUnsubscribe();
     for (const unsubscribe of historyEntryUnsubscribers.values()) unsubscribe();
@@ -1288,4 +1377,3 @@ export function mountWorkflow({ db, user, company, companies, workContext, isAdm
     [employeeDialog, weighDialog, resetDialog].forEach((dialog) => { if (dialog?.open) dialog.close(); });
   };
 }
-
