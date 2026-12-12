@@ -13,7 +13,7 @@
     <link rel="stylesheet" href="./styles.css?v=jornada-fija-20261211">
     <script defer src="./qr-generator.js"></script>
     <script defer src="./qr-reader.js"></script>
-    <script type="module" src="./app.js?v=carnet-qr"></script>
+    <script type="module" src="./app.js?v=contador-pesadas"></script>
   </head>
   <body>
     <main id="auth-view" class="auth-screen">
@@ -326,8 +326,21 @@
               </section>
             </section>
             <section class="panel records-panel full-records-panel">
-              <div class="records-toolbar"><div><span class="panel-kicker">JORNADA ACTUAL</span><h2>Pesadas del día</h2></div><span id="session-count" class="record-count">0 sesiones</span></div>
+              <div class="records-toolbar"><div><span class="panel-kicker">JORNADA ACTUAL</span><h2>Pesadas del día</h2></div><div class="toolbar-right">
+  <label>Pesada <select id="daily-session-filter"><option value="">Todas las pesadas</option></select></label>
+  <button id="daily-rate-button" class="button button-secondary" type="button" hidden>Contador</button>
+  <button id="pay-search-button" class="button button-secondary" type="button" hidden>Consulta de pagos</button>
+  <span id="session-count" class="record-count">0 sesiones</span>
+</div></div>
               <div class="table-scroll"><table><thead><tr><th>NÚMERO</th><th>FECHA</th><th>TURNO</th><th>EMPRESA</th><th>ESTADO</th><th>LIBRAS NETAS</th><th></th></tr></thead><tbody id="session-history-rows"></tbody></table></div>
+              <div id="daily-payments" hidden>
+                <div class="records-toolbar"><h2>Pagos de la jornada</h2><strong id="daily-rate-label"></strong></div>
+                <p id="daily-pay-status" role="status"></p>
+                <div class="table-scroll"><table>
+                  <thead><tr><th>PERSONA</th><th>LIBRAS NETAS</th><th>IMPORTE</th><th>PAGADO</th><th>SALDO</th><th></th></tr></thead>
+                  <tbody id="daily-pay-rows"></tbody><tfoot id="daily-pay-total"></tfoot>
+                </table></div>
+              </div>
             </section>
           </section>
 
@@ -408,6 +421,43 @@
 
 
 
+    <dialog id="daily-rate-dialog" class="record-dialog" aria-labelledby="daily-rate-title" style="padding: 1.25rem">
+      <h2 id="daily-rate-title">Contador</h2>
+      <form id="daily-rate-form" class="consultation-filters">
+        <label>Centavos por libra para esta jornada <input id="daily-rate-input" type="number" min="0" max="100000" step="1" required></label>
+        <button class="button button-primary" type="submit">Guardar</button>
+      </form>
+      <form method="dialog"><button class="button button-secondary">Cancelar</button></form>
+    </dialog>
+
+    <dialog id="record-payment-dialog" class="record-dialog" aria-labelledby="record-payment-title" style="padding: 1.25rem">
+      <h2 id="record-payment-title">Registrar pago</h2>
+      <p id="record-payment-person"></p>
+      <form id="record-payment-form" class="consultation-filters">
+        <label>Importe pagado en USD <input id="record-payment-amount" type="number" min="0.01" max="10000000" step="0.01" required></label>
+        <button class="button button-primary" type="submit">Guardar pago</button>
+      </form>
+      <form method="dialog"><button class="button button-secondary">Cancelar</button></form>
+    </dialog>
+
+    <dialog id="pay-search-dialog" class="record-dialog" aria-labelledby="pay-search-title" style="padding: 1.25rem">
+      <h2 id="pay-search-title">Consulta de pagos por persona</h2>
+      <form id="pay-search-form" class="consultation-filters">
+        <label>Desde <input id="pay-search-from" type="date" required></label>
+        <label>Hasta <input id="pay-search-to" type="date" required></label>
+        <button id="pay-search-load" class="button button-primary" type="submit">Consultar</button>
+        <label>Buscar <input id="pay-search-person" type="search" placeholder="Nombre, cédula o ID"></label>
+        <label>Persona <select id="pay-search-id"></select></label>
+      </form>
+      <p id="pay-search-status" role="status"></p>
+      <div class="table-scroll"><table>
+        <thead><tr><th>FECHA</th><th>LIBRAS</th><th>IMPORTE</th><th>PAGADO</th><th>SALDO</th></tr></thead>
+        <tbody id="pay-search-rows"></tbody>
+      </table></div>
+      <p id="pay-search-total"></p>
+      <form method="dialog"><button class="button button-secondary">Cerrar</button></form>
+    </dialog>
+
     <dialog id="employee-card" class="record-dialog" aria-label="Carnet del personal">
       <div style="padding: 1.25rem">
         <div style="display: grid; grid-template-columns: minmax(0, 1fr) minmax(90px, 38%); gap: 1rem; align-items: center">
@@ -460,3 +510,4 @@
     <div id="toast" class="toast" role="status" aria-live="polite"></div>
   </body>
 </html>
+
