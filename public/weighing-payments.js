@@ -52,6 +52,12 @@ export function mountPayments({ db, user, workDate, admin, on, getSessions, getE
       row.weight += Number(entry.netLb) || 0;
       row.aliases.add([entry.nombres, entry.apellidos, entry.cedula].join(" "));
     }
+    for (const [id, amount] of paid ?? []) {
+      if (rows.has(id)) continue;
+      const profile = profiles.get(id);
+      const name = profile ? [profile.nombres, profile.apellidos].filter(Boolean).join(" ") : id;
+      rows.set(id, { id, name, cedula: profile?.cedula, weight: 0, paid: amount, aliases: new Set() });
+    }
     return [...rows.values()].map((row) => {
       const due = rate == null ? null : Math.round(row.weight * rate);
       return { ...row, due, balance: due == null || row.paid == null ? null : due - row.paid };
@@ -62,7 +68,7 @@ export function mountPayments({ db, user, workDate, admin, on, getSessions, getE
     if (!active) return;
     get("daily-rate-label").textContent = rate == null ? "Tarifa sin definir" : money(rate) + "/lb";
     const selected = filter.value;
-    const sessions = getSessions().filter((session) => session.fecha === workDate && session.status === "closed"
+    const sessions = getSessions().filter((session) => session.fecha === workDate && session.status === "closed" && !session.removed
       && (!selected || selected === session.id));
     const batches = sessions.map((session) => getEntries(session.id));
     const status = get("daily-pay-status");
@@ -204,9 +210,9 @@ export function mountPayments({ db, user, workDate, admin, on, getSessions, getE
     try {
       const days = new Map();
       for (const session of getSessions()) {
-        if (session.status !== "closed" || session.fecha < from || session.fecha > to) continue;
+        if ((!session.removed && session.status !== "closed") || session.fecha < from || session.fecha > to) continue;
         if (!days.has(session.fecha)) days.set(session.fecha, []);
-        days.get(session.fecha).push(session);
+        if (!session.removed) days.get(session.fecha).push(session);
       }
       const results = [];
       for (const [date, sessions] of [...days].sort(([a], [b]) => b.localeCompare(a))) {
@@ -215,7 +221,7 @@ export function mountPayments({ db, user, workDate, admin, on, getSessions, getE
         const entries = [];
         for (const session of sessions) {
           const snapshot = await getDocsFromServer(collection(db, "weighings", session.id, "entries"));
-          entries.push(...snapshot.docs.map((item) => item.data()));
+          entries.push(...snapshot.docs.map((item) => item.data()).filter((entry) => !entry.removed));
         }
         results.push(...summarize(entries, rateSnapshot.data()?.cents, paymentsById(paidSnapshot)).map((row) => ({ ...row, date })));
       }
