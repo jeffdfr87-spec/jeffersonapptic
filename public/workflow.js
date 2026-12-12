@@ -1,3 +1,4 @@
+import { mountPayments } from "./weighing-payments.js?v=1";
 import { getApp } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-app.js";
 import {
   addDoc,
@@ -29,6 +30,7 @@ export function mountWorkflow({ db, user, company, companies, workContext, isAdm
   const unsubscribers = [];
   const historyEntryUnsubscribers = new Map();
   const historyEntryTotals = new Map();
+  const historyDetails = new Map();
   const historyEntryCounts = new Map();
   let activeEntriesUnsubscribe = null;
   let employees = [];
@@ -268,11 +270,13 @@ export function mountWorkflow({ db, user, company, companies, workContext, isAdm
       unsubscribe();
       historyEntryUnsubscribers.delete(sessionId);
       historyEntryTotals.delete(sessionId);
+      historyDetails.delete(sessionId);
       historyEntryCounts.delete(sessionId);
     }
     for (const session of visibleSessions) {
       if (historyEntryUnsubscribers.has(session.id)) continue;
-      const unsubscribe = onSnapshot(sessionEntriesPath(session.id), (snapshot) => {
+      const unsubscribe = onSnapshot(sessionEntriesPath(session.id), { includeMetadataChanges: true }, (snapshot) => {
+        if (appAdmin && !snapshot.metadata.fromCache) historyDetails.set(session.id, snapshot.docs.map((item) => item.data()));
         historyEntryTotals.set(session.id, snapshot.docs.reduce((total, item) => total + Number(item.data().netLb || 0), 0));
         historyEntryCounts.set(session.id, snapshot.size);
         renderSessionHistory();
@@ -385,7 +389,15 @@ export function mountWorkflow({ db, user, company, companies, workContext, isAdm
   function renderSessionHistory() {
     const tbody = document.getElementById("session-history-rows");
     if (!tbody) return;
-    const visible = sessions.filter((item) => isDailySession(item));
+    const daily = sessions.filter(isDailySession);
+    const selected = dailySessionFilter.value;
+    dailySessionFilter.replaceChildren(new Option("Todas las pesadas", ""));
+    for (const session of daily) {
+      dailySessionFilter.add(new Option(`N.º ${String(session.numero).padStart(4, "0")} · ${companyName(session.companyId)} · ${session.turno}`, session.id));
+    }
+    if (daily.some((session) => session.id === selected)) dailySessionFilter.value = selected;
+    const visible = daily.filter((session) => !dailySessionFilter.value || session.id === dailySessionFilter.value);
+    payments.render();
     document.getElementById("session-count").textContent = `${visible.length} ${visible.length === 1 ? "sesión" : "sesiones"}`;
     if (!visible.length) {
       tbody.innerHTML = '<tr><td class="empty-row" colspan="7">Todavía no hay pesadas para esta jornada.</td></tr>';
@@ -1340,6 +1352,13 @@ export function mountWorkflow({ db, user, company, companies, workContext, isAdm
 
   document.getElementById("current-shift").textContent = selectedShift;
   document.getElementById("current-work-date").textContent = dateLabel(workDate);
+  const dailySessionFilter = document.getElementById("daily-session-filter");
+  const payments = mountPayments({
+    db, user, workDate, admin: appAdmin, on, getSessions: () => sessions,
+    getEmployees: () => employees, getEntries: (id) => historyDetails.get(id),
+    dateLabel, escapeHtml, toast
+  });
+  on(dailySessionFilter, "change", renderSessionHistory);
   document.getElementById("current-company-name").textContent = company.name;
   updateContextLabels();
   document.getElementById("admin-nav").hidden = !rootAdmin;
@@ -1365,6 +1384,7 @@ export function mountWorkflow({ db, user, company, companies, workContext, isAdm
 
   return () => {
     disposed = true;
+    payments.stop();
     stopScanner();
     if (scanner.open) scanner.close();
     if (card.open) card.close();
@@ -1377,3 +1397,4 @@ export function mountWorkflow({ db, user, company, companies, workContext, isAdm
     [employeeDialog, weighDialog, resetDialog].forEach((dialog) => { if (dialog?.open) dialog.close(); });
   };
 }
+
