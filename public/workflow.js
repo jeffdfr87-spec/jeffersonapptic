@@ -1062,7 +1062,8 @@ export function mountWorkflow({ db, user, company, companies, workContext, isAdm
   const selectedCrates = () => Number(crateSelector.querySelector("input:checked")?.value || 1);
   let preferredCrates = 1;
   try {
-    if (localStorage.getItem(cratePreferenceKey) === "2") preferredCrates = 2;
+    const storedCrates = localStorage.getItem(cratePreferenceKey);
+    if (["0", "1", "2"].includes(storedCrates)) preferredCrates = Number(storedCrates);
   } catch { /* Keep the preference in memory if storage is unavailable. */ }
 
   function saveDraft() {
@@ -1088,7 +1089,7 @@ export function mountWorkflow({ db, user, company, companies, workContext, isAdm
     document.getElementById("weigh-company-shift").textContent = `${currentCompany()?.name || "Empresa"} · ${selectedShift}`;
     const draft = readDraft(activeSession.id, employee.id);
     const draftCrates = Number(draft?.crates);
-    const crates = draft?.gross && [1, 2].includes(draftCrates) ? draftCrates : preferredCrates;
+    const crates = draft?.gross && [0, 1, 2].includes(draftCrates) ? draftCrates : preferredCrates;
     crateSelector.querySelector(`input[value="${crates}"]`).checked = true;
     document.getElementById("weigh-gross").value = draft?.gross ?? "";
     document.getElementById("weigh-error").textContent = "";
@@ -1130,7 +1131,7 @@ export function mountWorkflow({ db, user, company, companies, workContext, isAdm
     const net = gross - tare;
     const errorBox = document.getElementById("weigh-error");
     errorBox.textContent = "";
-    if (![1, 2].includes(crates) || !Number.isFinite(gross) || gross < tare || !Number.isFinite(net)) {
+    if (![0, 1, 2].includes(crates) || !Number.isFinite(gross) || gross <= 0 || gross < tare || !Number.isFinite(net)) {
       errorBox.textContent = "El peso de balanza debe cubrir la tara de las gavetas.";
       return;
     }
@@ -1531,7 +1532,7 @@ export function mountWorkflow({ db, user, company, companies, workContext, isAdm
     const gross = auditGross.valueAsNumber;
     const tare = crates * TARE_PER_CRATE;
     const net = gross - tare;
-    if (action === "edit-entry" && (!Number.isInteger(crates) || crates < 1 || crates > 20 || !Number.isFinite(gross) || gross < tare)) {
+    if (action === "edit-entry" && (!Number.isInteger(crates) || crates < 0 || crates > 20 || !Number.isFinite(gross) || gross <= 0 || gross < tare)) {
       auditError.textContent = "Revisa las gavetas y el peso bruto.";
       return;
     }
