@@ -1,4 +1,4 @@
-import { mountPayments } from "./weighing-payments.js?v=1";
+import { mountPayments } from "./weighing-payments.js?v=exportar";
 import { getApp } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-app.js";
 import {
   addDoc,
