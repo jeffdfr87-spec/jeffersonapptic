@@ -110,6 +110,7 @@ export function mountWorkflow({ db, user, company, companies, workContext, isAdm
   let accessUsers = [];
   let resetRequests = [];
   let activeSession = null;
+  let resumedSessionId = null;
   let selectedEmployee = null;
   let employeeEditId = null;
   const selectedCompanyId = company.id;
@@ -138,6 +139,7 @@ export function mountWorkflow({ db, user, company, companies, workContext, isAdm
     .filter((item) => item.activo === true && !item.retirado);
 
   function observeWeighingRoster() {
+    if (activeSession && stopSharedRoster) return;
     stopSharedRoster?.();
     stopSharedRoster = null;
     sharedRoster = [];
@@ -272,8 +274,12 @@ export function mountWorkflow({ db, user, company, companies, workContext, isAdm
     });
   }
 
+  const canResume = (item) => item?.status === "open" && item.createdBy === user.uid && item.companyId === selectedCompanyId;
+  const isListedSession = (item) => isDailySession(item) || canResume(item);
+
   function refreshSessionContext() {
-    const ownOpen = sessions.find((item) => item.companyId === selectedCompanyId && item.fecha === workDate && item.turno === selectedShift && item.status === "open" && item.createdBy === user.uid) || null;
+    const resumed = sessions.find((item) => item.id === resumedSessionId && canResume(item));
+    const ownOpen = resumed || sessions.find((item) => item.companyId === selectedCompanyId && item.fecha === workDate && item.turno === selectedShift && item.status === "open" && item.createdBy === user.uid) || null;
     const changed = activeSession?.id !== ownOpen?.id;
     activeSession = ownOpen;
     if (changed) {
@@ -287,7 +293,7 @@ export function mountWorkflow({ db, user, company, companies, workContext, isAdm
   }
 
   function observeHistoryEntries() {
-    const visibleSessions = sessions.filter((item) => isDailySession(item)
+    const visibleSessions = sessions.filter((item) => isListedSession(item)
       && item.id !== activeSession?.id);
     const visibleIds = new Set(visibleSessions.map((item) => item.id));
     for (const [sessionId, unsubscribe] of historyEntryUnsubscribers) {
@@ -414,11 +420,11 @@ export function mountWorkflow({ db, user, company, companies, workContext, isAdm
   function renderSessionHistory() {
     const tbody = document.getElementById("session-history-rows");
     if (!tbody) return;
-    const daily = sessions.filter(isDailySession);
+    const daily = sessions.filter(isListedSession);
     const selected = dailySessionFilter.value;
     dailySessionFilter.replaceChildren(new Option("Todas las pesadas", ""));
     for (const session of daily) {
-      dailySessionFilter.add(new Option(`N.º ${String(session.numero).padStart(4, "0")} · ${companyName(session.companyId)} · ${session.turno}`, session.id));
+      dailySessionFilter.add(new Option(`N.º ${String(session.numero).padStart(4, "0")} · ${dateLabel(session.fecha)} · ${companyName(session.companyId)} · ${session.turno}`, session.id));
     }
     if (daily.some((session) => session.id === selected)) dailySessionFilter.value = selected;
     const visible = daily.filter((session) => !dailySessionFilter.value || session.id === dailySessionFilter.value);
@@ -448,7 +454,7 @@ export function mountWorkflow({ db, user, company, companies, workContext, isAdm
   function renderDailyWeighingSummary() {
     const tbody = document.getElementById("dashboard-weighing-rows");
     if (!tbody) return;
-    const daily = sessions.filter((item) => isDailySession(item))
+    const daily = sessions.filter(isDailySession)
       .sort((a, b) => Number(a.numero || 0) - Number(b.numero || 0));
     if (!daily.length) {
       tbody.innerHTML = '<tr><td class="empty-row" colspan="7">Todavía no hay pesadas en esta jornada.</td></tr>';
@@ -1001,6 +1007,36 @@ export function mountWorkflow({ db, user, company, companies, workContext, isAdm
     useScannedCode(scanCode.value);
   });
 
+  const draftPrefix = (sessionId) => `fabimar:borrador-pesaje:${user.uid}:${sessionId}:`;
+  const draftKey = (sessionId, employeeId) => draftPrefix(sessionId) + employeeId;
+
+  function readDraft(sessionId, employeeId) {
+    try {
+      return JSON.parse(localStorage.getItem(draftKey(sessionId, employeeId)));
+    } catch { return null; }
+  }
+
+  function latestDraftEmployee(sessionId) {
+    return weighingRoster()
+      .map((employee) => ({ employee, savedAt: readDraft(sessionId, employee.id)?.savedAt || 0 }))
+      .filter((item) => item.savedAt)
+      .sort((a, b) => b.savedAt - a.savedAt)[0]?.employee;
+  }
+
+  function saveDraft() {
+    updateWeighPreview();
+    if (!activeSession || !selectedEmployee || !weighDialog.open) return;
+    const key = draftKey(activeSession.id, selectedEmployee.id);
+    const crates = document.getElementById("weigh-crates").value;
+    const gross = document.getElementById("weigh-gross").value;
+    try {
+      if (gross || crates !== "1") localStorage.setItem(key, JSON.stringify({ crates, gross, savedAt: Date.now() }));
+      else localStorage.removeItem(key);
+    } catch {
+      document.getElementById("weigh-error").textContent = "El navegador no pudo conservar el borrador.";
+    }
+  }
+
   function openWeighDialog(employee) {
     if (!activeSession) return;
     selectedEmployee = employee;
@@ -1008,8 +1044,9 @@ export function mountWorkflow({ db, user, company, companies, workContext, isAdm
     document.getElementById("weigh-identity-name").textContent = fullName(employee);
     document.getElementById("weigh-cedula").textContent = employee.cedula;
     document.getElementById("weigh-company-shift").textContent = `${currentCompany()?.name || "Empresa"} · ${selectedShift}`;
-    document.getElementById("weigh-crates").value = "1";
-    document.getElementById("weigh-gross").value = "";
+    const draft = readDraft(activeSession.id, employee.id);
+    document.getElementById("weigh-crates").value = draft?.crates ?? "1";
+    document.getElementById("weigh-gross").value = draft?.gross ?? "";
     document.getElementById("weigh-error").textContent = "";
     document.getElementById("weigh-photo").src = DEFAULT_PHOTO;
     updateWeighPreview();
@@ -1071,6 +1108,7 @@ export function mountWorkflow({ db, user, company, companies, workContext, isAdm
       const item = { sessionId: activeSession.id, data, savedAt: Date.now() };
       localStorage.setItem(outboxKey(id), JSON.stringify(item));
       pendingEntries.set(id, item);
+      try { localStorage.removeItem(draftKey(activeSession.id, selectedEmployee.id)); } catch { /* The pesaje is already queued. */ }
       weighDialog.close();
       selectedEmployee = null;
       redrawEntries();
@@ -1326,8 +1364,8 @@ export function mountWorkflow({ db, user, company, companies, workContext, isAdm
     const employee = weighingRoster().find((item) => item.id === button?.dataset.weighEmployee);
     if (employee) openWeighDialog(employee);
   });
-  on(document.getElementById("weigh-crates"), "input", updateWeighPreview);
-  on(document.getElementById("weigh-gross"), "input", updateWeighPreview);
+  on(document.getElementById("weigh-crates"), "input", saveDraft);
+  on(document.getElementById("weigh-gross"), "input", saveDraft);
   on(document.getElementById("close-weigh-dialog"), "click", () => { weighDialog.close(); selectedEmployee = null; });
   on(document.getElementById("cancel-weigh"), "click", () => { weighDialog.close(); selectedEmployee = null; });
   on(document.getElementById("weigh-form"), "submit", saveWeighingEntry);
@@ -1351,7 +1389,7 @@ export function mountWorkflow({ db, user, company, companies, workContext, isAdm
       dateLabel(session.fecha), companyName(session.companyId), session.turno,
       session.status === "closed" ? "Cerrada" : "Abierta"
     ].join(" · ");
-    document.getElementById("continue-weighing").hidden = !ownActive;
+    document.getElementById("continue-weighing").hidden = !canResume(session);
     document.getElementById("weighing-detail-rows").innerHTML = entries?.map((entry) =>
       `<tr><td>${escapeHtml(fullName(entry))}</td><td>${escapeHtml(entry.cedula)}</td><td>${number(entry.crateCount)}</td><td>${number(entry.grossLb, 2)} lb</td><td>${number(entry.tareLb, 2)} lb</td><td>${number(entry.netLb, 2)} lb</td></tr>`
     ).join("") || "";
@@ -1384,8 +1422,14 @@ export function mountWorkflow({ db, user, company, companies, workContext, isAdm
     detailId = null;
   });
   on(document.getElementById("continue-weighing"), "click", () => {
+    const session = sessions.find((item) => item.id === detailId);
+    if (!canResume(session)) return;
+    resumedSessionId = session.id;
     detailDialog.close();
-    document.getElementById("weigh-employee-search").focus();
+    refreshSessionContext();
+    const draft = latestDraftEmployee(session.id);
+    if (draft) openWeighDialog(draft);
+    else document.getElementById("weigh-employee-search").focus();
   });
   on(document.getElementById("session-history-rows"), "click", (event) => {
     const detail = event.target.closest("[data-view-session]");
