@@ -1,4 +1,4 @@
-import { mountPayments } from "./weighing-payments.js?v=exportar";
+import { mountPayments } from "./weighing-payments.js?v=eventos";
 import { getApp } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-app.js";
 import {
   addDoc,
@@ -35,6 +35,8 @@ export function mountWorkflow({ db, user, company, companies, workContext, isAdm
   let activeEntriesUnsubscribe = null;
   let employees = [];
   let sessions = [];
+  let paymentSessions = [];
+  const sessionNumbers = new Map();
   let activeEntries = [];
   let entriesOnline = false;
   let entryReadError = false;
@@ -219,7 +221,9 @@ export function mountWorkflow({ db, user, company, companies, workContext, isAdm
     const sessionQuery = appAdmin ? reference
       : query(reference, where("companyId", "==", selectedCompanyId));
     unsubscribers.push(onSnapshot(sessionQuery, (snapshot) => {
-      sessions = snapshot.docs.map((item) => ({ id: item.id, ...item.data() }))
+      if (appAdmin) snapshot.docs.forEach((item) => sessionNumbers.set(item.id, item.data().numero));
+      paymentSessions = snapshot.docs.map((item) => ({ id: item.id, ...item.data() }));
+      sessions = paymentSessions.filter((item) => !item.removed)
         .sort((a, b) => Number(b.numero || 0) - Number(a.numero || 0));
       updateConsultationSessions();
       refreshSessionContext();
@@ -262,7 +266,7 @@ export function mountWorkflow({ db, user, company, companies, workContext, isAdm
     }
     activeEntriesUnsubscribe = onSnapshot(sessionEntriesPath(session.id), { includeMetadataChanges: true }, (snapshot) => {
       entriesOnline = !snapshot.metadata.fromCache;
-      activeEntries = snapshot.docs.map((item) => ({ id: item.id, ...item.data() }))
+      activeEntries = snapshot.docs.map((item) => ({ id: item.id, ...item.data() })).filter((item) => !item.removed)
         .sort((a, b) => millis(a.createdAt) - millis(b.createdAt));
       redrawEntries();
       if (entriesOnline) void syncPendingEntries();
@@ -275,7 +279,13 @@ export function mountWorkflow({ db, user, company, companies, workContext, isAdm
   }
 
   const canResume = (item) => item?.status === "open" && item.createdBy === user.uid && item.companyId === selectedCompanyId;
-  const isListedSession = (item) => isDailySession(item) || canResume(item);
+  const historyDate = document.getElementById("weighing-history-date");
+  historyDate.value = workDate;
+  document.getElementById("weighing-history-date-label").hidden = !appAdmin;
+  const shownDate = () => appAdmin && historyDate.value ? historyDate.value : workDate;
+  const isListedSession = (item) => shownDate() === workDate
+    ? isDailySession(item) || canResume(item)
+    : item.fecha === shownDate() && item.status !== "void";
 
   function refreshSessionContext() {
     const resumed = sessions.find((item) => item.id === resumedSessionId && canResume(item));
@@ -293,7 +303,7 @@ export function mountWorkflow({ db, user, company, companies, workContext, isAdm
   }
 
   function observeHistoryEntries() {
-    const visibleSessions = sessions.filter((item) => isListedSession(item)
+    const visibleSessions = sessions.filter((item) => (isListedSession(item) || isDailySession(item))
       && item.id !== activeSession?.id);
     const visibleIds = new Set(visibleSessions.map((item) => item.id));
     for (const [sessionId, unsubscribe] of historyEntryUnsubscribers) {
@@ -307,9 +317,10 @@ export function mountWorkflow({ db, user, company, companies, workContext, isAdm
     for (const session of visibleSessions) {
       if (historyEntryUnsubscribers.has(session.id)) continue;
       const unsubscribe = onSnapshot(sessionEntriesPath(session.id), { includeMetadataChanges: true }, (snapshot) => {
-        if (appAdmin && !snapshot.metadata.fromCache) historyDetails.set(session.id, snapshot.docs.map((item) => item.data()));
-        historyEntryTotals.set(session.id, snapshot.docs.reduce((total, item) => total + Number(item.data().netLb || 0), 0));
-        historyEntryCounts.set(session.id, snapshot.size);
+        const entries = snapshot.docs.map((item) => item.data()).filter((item) => !item.removed);
+        if (appAdmin && !snapshot.metadata.fromCache) historyDetails.set(session.id, entries);
+        historyEntryTotals.set(session.id, entries.reduce((total, item) => total + Number(item.netLb || 0), 0));
+        historyEntryCounts.set(session.id, entries.length);
         renderSessionHistory();
         renderDailyWeighingSummary();
       }, (error) => {
@@ -428,6 +439,10 @@ export function mountWorkflow({ db, user, company, companies, workContext, isAdm
     }
     if (daily.some((session) => session.id === selected)) dailySessionFilter.value = selected;
     const visible = daily.filter((session) => !dailySessionFilter.value || session.id === dailySessionFilter.value);
+    const historical = shownDate() !== workDate;
+    document.getElementById("weighing-history-title").textContent = historical ? "Pesadas del " + dateLabel(shownDate()) : "Pesadas del día";
+    document.getElementById("daily-payments").hidden = !appAdmin || historical;
+    document.getElementById("daily-rate-button").hidden = !appAdmin || historical;
     payments.render();
     if (detailDialog.open) renderWeighingDetail();
     document.getElementById("session-count").textContent = `${visible.length} ${visible.length === 1 ? "sesión" : "sesiones"}`;
@@ -477,6 +492,7 @@ export function mountWorkflow({ db, user, company, companies, workContext, isAdm
   }
 
   function setViewMode(event) {
+    if (event.detail?.view === "events" && appAdmin) observeWeighingEvents();
     if (event.detail?.view === "nomina") renderEmployeeTable();
     if (event.detail?.view === "weighings") {
       updateContextLabels();
@@ -652,7 +668,7 @@ export function mountWorkflow({ db, user, company, companies, workContext, isAdm
         : query(source, where("companyId", "==", selectedCompanyId));
       const snapshot = await getDocsFromServer(sessionQuery);
       const matching = snapshot.docs.map((item) => ({ id: item.id, ...item.data() }))
-        .filter((item) => item.status !== "void" && item.fecha >= from && item.fecha <= to)
+        .filter((item) => !item.removed && item.status !== "void" && item.fecha >= from && item.fecha <= to)
         .sort((a, b) => b.fecha.localeCompare(a.fecha) || b.numero - a.numero);
       if (disposed || revision !== consultationRevision) return;
       consultationSessions = matching;
@@ -666,7 +682,7 @@ export function mountWorkflow({ db, user, company, companies, workContext, isAdm
       for (let offset = 0; offset < targeted.length && !disposed && revision === consultationRevision; offset += 8) {
         const batch = await Promise.all(targeted.slice(offset, offset + 8).map(async (session) => {
           const entries = await getDocsFromServer(sessionEntriesPath(session.id));
-          return entries.docs.map((entry) => ({ ...entry.data(), session }));
+          return entries.docs.map((entry) => ({ ...entry.data(), session })).filter((entry) => !entry.removed);
         }));
         for (const entries of batch) results.push(...entries);
       }
@@ -1131,6 +1147,7 @@ export function mountWorkflow({ db, user, company, companies, workContext, isAdm
       const totals = new Map();
       snapshot.docs.forEach((item) => {
         const entry = item.data();
+        if (entry.removed) return;
         const total = totals.get(entry.employeeId) || {
           employeeId: entry.employeeId,
           nombres: entry.nombres || "",
@@ -1370,6 +1387,115 @@ export function mountWorkflow({ db, user, company, companies, workContext, isAdm
   on(document.getElementById("cancel-weigh"), "click", () => { weighDialog.close(); selectedEmployee = null; });
   on(document.getElementById("weigh-form"), "submit", saveWeighingEntry);
   on(weighDialog, "click", (event) => { if (event.target === weighDialog) { weighDialog.close(); selectedEmployee = null; } });
+  const auditDialog = document.getElementById("audit-weighing-dialog");
+  const auditCrates = document.getElementById("audit-crates");
+  const auditGross = document.getElementById("audit-gross");
+  const auditReason = document.getElementById("audit-reason");
+  const auditError = document.getElementById("audit-weighing-error");
+  let auditTarget;
+  let stopWeighingEvents;
+
+  function detailEntryActions(entry) {
+    const id = escapeHtml(entry.id);
+    return `<td><div class="row-actions"><button class="row-action" type="button" data-audit-entry="${id}" data-audit-action="edit-entry">Editar</button><button class="row-action" type="button" data-audit-entry="${id}" data-audit-action="remove-entry">Eliminar</button></div></td>`;
+  }
+
+  function startAudit(action, entryId = "") {
+    if (!appAdmin) return;
+    const session = sessions.find((item) => item.id === detailId);
+    if (!session) return;
+    const entry = entryId && (detailEntries || []).find((item) => item.id === entryId);
+    if (entryId && !entry) {
+      toast("Espera a que se sincronice el pesaje.", true);
+      return;
+    }
+    const editing = action === "edit-entry";
+    auditTarget = { action, entryId, sessionId: session.id, expectedEventId: (entry || session).auditEventId };
+    document.getElementById("audit-weighing-title").textContent = editing ? "Editar pesaje" : entryId ? "Eliminar pesaje" : "Eliminar pesada";
+    document.getElementById("audit-weighing-context").textContent = `Pesada N.º ${session.numero}${entry ? " · " + fullName(entry) : ""}`;
+    for (const input of [auditCrates, auditGross]) {
+      input.labels[0].hidden = !editing;
+      input.disabled = !editing;
+      input.required = editing;
+    }
+    auditCrates.value = entry?.crateCount ?? "";
+    auditGross.value = entry?.grossLb ?? "";
+    auditReason.value = "";
+    auditError.textContent = "";
+    auditDialog.showModal();
+  }
+
+  on(document.getElementById("weighing-detail-rows"), "click", (event) => {
+    const button = event.target.closest("[data-audit-entry]");
+    if (button) startAudit(button.dataset.auditAction, button.dataset.auditEntry);
+  });
+  on(document.getElementById("remove-whole-weighing"), "click", () => startAudit("remove-session"));
+  on(document.getElementById("audit-weighing-form"), "submit", async (event) => {
+    event.preventDefault();
+    if (!appAdmin || !auditTarget) return;
+    const reason = auditReason.value.trim();
+    if (!reason) { auditError.textContent = "Indica el motivo del cambio."; return; }
+    const { sessionId, entryId, action, expectedEventId } = auditTarget;
+    const target = entryId ? doc(sessionEntriesPath(sessionId), entryId) : doc(db, "weighingSessions", sessionId);
+    const eventRef = doc(collection(db, "weighingEvents"));
+    const crates = auditCrates.valueAsNumber;
+    const gross = auditGross.valueAsNumber;
+    const tare = crates * TARE_PER_CRATE;
+    const net = gross - tare;
+    if (action === "edit-entry" && (!Number.isInteger(crates) || crates < 1 || crates > 20 || !Number.isFinite(gross) || gross < tare)) {
+      auditError.textContent = "Revisa las gavetas y el peso bruto.";
+      return;
+    }
+    const button = event.submitter;
+    button.disabled = true;
+    auditError.textContent = "";
+    try {
+      await runTransaction(db, async (transaction) => {
+        const snapshot = await transaction.get(target);
+        const before = snapshot.data();
+        if (!before || before.removed || before.status === "void" || before.auditEventId !== expectedEventId) {
+          throw new Error("La pesada cambió. Vuelve a abrir el detalle.");
+        }
+        const changes = action === "edit-entry"
+          ? { crateCount: crates, grossLb: gross, tareLb: tare, netLb: net }
+          : { removed: true };
+        const update = { ...changes, auditEventId: eventRef.id };
+        transaction.update(target, update);
+        transaction.set(eventRef, {
+          sessionId, entryId, action, reason, actorUid: user.uid, actorEmail: user.email,
+          createdAt: serverTimestamp(), before, after: { ...before, ...update }
+        });
+      });
+      if (auditDialog.open) auditDialog.close();
+      if (action === "remove-session" && detailDialog.open) detailDialog.close();
+      invalidateConsultation();
+      toast("Cambio guardado en Eventos.");
+    } catch (error) {
+      auditError.textContent = error.code ? "No se pudo guardar el cambio. Comprueba la conexión y los permisos." : error.message;
+    } finally { button.disabled = false; }
+  });
+
+  function observeWeighingEvents() {
+    if (stopWeighingEvents) return;
+    const status = document.getElementById("weighing-events-status");
+    const rows = document.getElementById("weighing-events-rows");
+    status.textContent = "Cargando eventos…";
+    rows.replaceChildren();
+    const labels = { "edit-entry": "Edición de pesaje", "remove-entry": "Eliminación de pesaje", "remove-session": "Eliminación de pesada" };
+    const summary = (value, entry) => value.removed ? "Eliminado" : entry
+      ? `${number(value.crateCount)} gavetas · ${number(value.grossLb, 2)} lb brutas · ${number(value.netLb, 2)} lb netas`
+      : value.status === "open" ? "Abierta" : "Cerrada";
+    stopWeighingEvents = onSnapshot(query(collection(db, "weighingEvents"), orderBy("createdAt", "desc")), (snapshot) => {
+      status.textContent = snapshot.empty ? "Todavía no hay cambios registrados." : "";
+      rows.innerHTML = snapshot.docs.map((item) => {
+        const change = item.data();
+        const sessionNumber = sessionNumbers.get(change.sessionId) ?? change.before.numero ?? change.sessionId;
+        const target = "N.º " + sessionNumber + (change.entryId ? " · " + fullName(change.before) : "");
+        return `<tr><td>${escapeHtml(formatTimestamp(change.createdAt))}</td><td>${escapeHtml(target)}</td><td>${escapeHtml(labels[change.action])}</td><td>${escapeHtml(change.actorEmail)}</td><td>${escapeHtml(summary(change.before, change.entryId))}</td><td>${escapeHtml(summary(change.after, change.entryId))}</td><td>${escapeHtml(change.reason)}</td></tr>`;
+      }).join("");
+    }, () => { status.textContent = "No se pudo cargar el historial de cambios."; });
+  }
+
   const detailDialog = document.getElementById("weighing-detail-dialog");
   let detailId;
   let detailEntries;
@@ -1390,8 +1516,10 @@ export function mountWorkflow({ db, user, company, companies, workContext, isAdm
       session.status === "closed" ? "Cerrada" : "Abierta"
     ].join(" · ");
     document.getElementById("continue-weighing").hidden = !canResume(session);
+    document.getElementById("remove-whole-weighing").hidden = !appAdmin;
+    document.getElementById("weighing-detail-actions").hidden = !appAdmin;
     document.getElementById("weighing-detail-rows").innerHTML = entries?.map((entry) =>
-      `<tr><td>${escapeHtml(fullName(entry))}</td><td>${escapeHtml(entry.cedula)}</td><td>${number(entry.crateCount)}</td><td>${number(entry.grossLb, 2)} lb</td><td>${number(entry.tareLb, 2)} lb</td><td>${number(entry.netLb, 2)} lb</td></tr>`
+      `<tr><td>${escapeHtml(fullName(entry))}</td><td>${escapeHtml(entry.cedula)}</td><td>${number(entry.crateCount)}</td><td>${number(entry.grossLb, 2)} lb</td><td>${number(entry.tareLb, 2)} lb</td><td>${number(entry.netLb, 2)} lb</td>${appAdmin ? detailEntryActions(entry) : ""}</tr>`
     ).join("") || "";
     document.getElementById("weighing-detail-total").textContent = entries
       ? entries.length ? "Total neto: " + number(entries.reduce((sum, entry) => sum + Number(entry.netLb || 0), 0), 2) + " lb"
@@ -1407,7 +1535,7 @@ export function mountWorkflow({ db, user, company, companies, workContext, isAdm
     renderWeighingDetail();
     stopDetail = onSnapshot(sessionEntriesPath(id), (snapshot) => {
       if (!detailDialog.open || detailId !== id) return;
-      detailEntries = snapshot.docs.map((item) => item.data()).sort((a, b) => millis(a.createdAt) - millis(b.createdAt));
+      detailEntries = snapshot.docs.map((item) => ({ id: item.id, ...item.data() })).filter((item) => !item.removed).sort((a, b) => millis(a.createdAt) - millis(b.createdAt));
       renderWeighingDetail();
     }, () => {
       if (!detailDialog.open || detailId !== id) return;
@@ -1416,6 +1544,9 @@ export function mountWorkflow({ db, user, company, companies, workContext, isAdm
     });
   }
 
+  on(document.getElementById("open-active-detail"), "click", () => {
+    if (activeSession) openWeighingDetail(activeSession.id);
+  });
   on(detailDialog, "close", () => {
     stopDetail?.();
     stopDetail = null;
@@ -1481,11 +1612,16 @@ export function mountWorkflow({ db, user, company, companies, workContext, isAdm
   document.getElementById("current-work-date").textContent = dateLabel(workDate);
   const dailySessionFilter = document.getElementById("daily-session-filter");
   const payments = mountPayments({
-    db, user, workDate, admin: appAdmin, on, getSessions: () => sessions,
+    db, user, workDate, admin: appAdmin, on, getSessions: () => paymentSessions,
     getEmployees: () => employees, getEntries: (id) => historyDetails.get(id),
     dateLabel, escapeHtml, toast
   });
   on(dailySessionFilter, "change", renderSessionHistory);
+  on(historyDate, "change", () => {
+    dailySessionFilter.value = "";
+    observeHistoryEntries();
+    renderSessionHistory();
+  });
   document.getElementById("current-company-name").textContent = company.name;
   updateContextLabels();
   document.getElementById("admin-nav").hidden = !rootAdmin;
@@ -1513,6 +1649,8 @@ export function mountWorkflow({ db, user, company, companies, workContext, isAdm
     disposed = true;
     stopSharedRoster?.();
     payments.stop();
+    stopWeighingEvents?.();
+    if (auditDialog.open) auditDialog.close();
     stopDetail?.();
     if (detailDialog.open) detailDialog.close();
     stopScanner();
