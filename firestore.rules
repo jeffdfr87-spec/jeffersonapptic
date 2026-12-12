@@ -52,6 +52,10 @@ rules_version = '2';
 // weighingPayments/{date}/receipts/{receiptId}
 //   employeeId, cents, createdBy, createdAt; immutable after creation.
 //
+// weighingEvents/{eventId}
+//   sessionId, entryId, action, reason, actorUid, actorEmail, createdAt,
+//   before, after; immutable audit records.
+//
 // weighingSessions/{sessionId}
 //   numero, companyId, fecha, turno, status, createdBy, createdAt, updatedAt;
 //   closedBy and closedAt are added together when status becomes 'closed' or
@@ -148,6 +152,10 @@ service cloud.firestore {
 
     function sessionPath(sessionId) {
       return /databases/$(database)/documents/weighingSessions/$(sessionId);
+    }
+
+    function weighingEventPath(eventId) {
+      return /databases/$(database)/documents/weighingEvents/$(eventId);
     }
 
     function availableWeighingNumberPath(numberDocId) {
@@ -557,7 +565,9 @@ service cloud.firestore {
 
     function sessionIsOpenAfter(sessionId) {
       return existsAfter(sessionPath(sessionId))
-        && getAfter(sessionPath(sessionId)).data.status == 'open';
+        && getAfter(sessionPath(sessionId)).data.status == 'open'
+        && (!('removed' in getAfter(sessionPath(sessionId)).data)
+          || getAfter(sessionPath(sessionId)).data.removed != true);
     }
 
     function employeeSnapshotMatches(data) {
@@ -575,30 +585,162 @@ service cloud.firestore {
         && getAfter(sessionPath(sessionId)).data.createdBy == data.createdBy
         && (data.netLb == 0
           || (('positiveEntryId' in getAfter(sessionPath(sessionId)).data)
-            && validId(getAfter(sessionPath(sessionId)).data.positiveEntryId)
-            && existsAfter(weighingEntryPath(
-              sessionId,
-              getAfter(sessionPath(sessionId)).data.positiveEntryId
-            ))
-            && getAfter(weighingEntryPath(
-              sessionId,
-              getAfter(sessionPath(sessionId)).data.positiveEntryId
-            )).data.netLb is number
-            && getAfter(weighingEntryPath(
-              sessionId,
-              getAfter(sessionPath(sessionId)).data.positiveEntryId
-            )).data.netLb > 0
-            && getAfter(weighingEntryPath(
-              sessionId,
-              getAfter(sessionPath(sessionId)).data.positiveEntryId
-            )).data.createdBy == data.createdBy))
+            && validId(getAfter(sessionPath(sessionId)).data.positiveEntryId)))
         && employeeSnapshotMatches(data);
+    }
+
+    function isValidWeighingEntryWeights(data) {
+      return data.grossLb is number
+        && data.grossLb > 0
+        && data.crateCount is int
+        && data.crateCount >= 1
+        && data.crateCount <= 20
+        && data.tareLb is number
+        && data.tareLb == data.crateCount * 5
+        && data.netLb is number
+        && data.netLb >= 0
+        && data.netLb == data.grossLb - data.tareLb;
+    }
+
+    function isValidWeighingEvent(data) {
+      return data.keys().hasAll([
+          'sessionId', 'entryId', 'action', 'reason', 'actorUid',
+          'actorEmail', 'createdAt', 'before', 'after'
+        ])
+        && data.keys().hasOnly([
+          'sessionId', 'entryId', 'action', 'reason', 'actorUid',
+          'actorEmail', 'createdAt', 'before', 'after'
+        ])
+        && validId(data.sessionId)
+        && data.entryId is string
+        && data.action in ['edit-entry', 'remove-entry', 'remove-session']
+        && ((data.action == 'remove-session' && data.entryId == '')
+          || (data.action in ['edit-entry', 'remove-entry']
+            && validId(data.entryId)))
+        && validString(data.reason, 1, 300)
+        && data.actorUid == request.auth.uid
+        && request.auth.token.email is string
+        && data.actorEmail == request.auth.token.email
+        && data.createdAt == request.time
+        && data.before is map
+        && data.after is map;
+    }
+
+    function auditEventMatchesTarget(eventId, sessionId, entryId, action, before, after) {
+      let path = weighingEventPath(eventId);
+      return validId(eventId)
+        && !exists(path)
+        && existsAfter(path)
+        && isValidWeighingEvent(getAfter(path).data)
+        && getAfter(path).data.sessionId == sessionId
+        && getAfter(path).data.entryId == entryId
+        && getAfter(path).data.action == action
+        && getAfter(path).data.before == before
+        && getAfter(path).data.after == after;
+    }
+
+    function entryBelongsToSession(sessionId, ownerUid) {
+      return exists(sessionPath(sessionId))
+        && get(sessionPath(sessionId)).data.createdBy == ownerUid
+        && (!('removed' in get(sessionPath(sessionId)).data)
+          || get(sessionPath(sessionId)).data.removed != true)
+        && existsAfter(sessionPath(sessionId))
+        && getAfter(sessionPath(sessionId)).data.createdBy == ownerUid
+        && (!('removed' in getAfter(sessionPath(sessionId)).data)
+          || getAfter(sessionPath(sessionId)).data.removed != true);
+    }
+
+    function correctionCanCreatePositive(sessionId, before, after) {
+      let session = getAfter(sessionPath(sessionId)).data;
+      return !(before.netLb == 0 && after.netLb > 0)
+        || ('positiveEntryId' in session)
+        || session.status == 'closed';
+    }
+
+    function isEntryCorrectionTransition(sessionId, entryId, before, after) {
+      return validId(sessionId)
+        && validId(entryId)
+        && (!('removed' in before) || before.removed != true)
+        && (!('removed' in after) || after.removed != true)
+        && validId(after.auditEventId)
+        && after.diff(before).affectedKeys().hasOnly([
+          'grossLb', 'crateCount', 'tareLb', 'netLb', 'auditEventId'
+        ])
+        && after.diff(before).affectedKeys().hasAny([
+          'grossLb', 'crateCount', 'tareLb', 'netLb'
+        ])
+        && after.employeeId == before.employeeId
+        && after.nombres == before.nombres
+        && after.apellidos == before.apellidos
+        && after.cedula == before.cedula
+        && after.createdBy == before.createdBy
+        && after.createdAt == before.createdAt
+        && isValidWeighingEntryWeights(after)
+        && entryBelongsToSession(sessionId, before.createdBy)
+        && correctionCanCreatePositive(sessionId, before, after);
+    }
+
+    function isEntryRemovalTransition(sessionId, entryId, before, after) {
+      return validId(sessionId)
+        && validId(entryId)
+        && (!('removed' in before) || before.removed != true)
+        && after.removed == true
+        && validId(after.auditEventId)
+        && after.diff(before).affectedKeys().hasOnly(['removed', 'auditEventId'])
+        && after.diff(before).affectedKeys().hasAny(['removed'])
+        && entryBelongsToSession(sessionId, before.createdBy);
+    }
+
+    function isSessionRemovalTransition(before, after) {
+      return (!('removed' in before) || before.removed != true)
+        && after.removed == true
+        && validId(after.auditEventId)
+        && after.diff(before).affectedKeys().hasOnly(['removed', 'auditEventId'])
+        && after.diff(before).affectedKeys().hasAny(['removed']);
+    }
+
+    function eventTargetsEntry(eventId, data) {
+      let path = weighingEntryPath(data.sessionId, data.entryId);
+      return validId(data.entryId)
+        && exists(path)
+        && get(path).data == data.before
+        && existsAfter(path)
+        && getAfter(path).data == data.after
+        && data.after.auditEventId == eventId
+        && ((data.action == 'edit-entry'
+              && isEntryCorrectionTransition(
+                data.sessionId,
+                data.entryId,
+                data.before,
+                data.after
+              ))
+          || (data.action == 'remove-entry'
+              && isEntryRemovalTransition(
+                data.sessionId,
+                data.entryId,
+                data.before,
+                data.after
+              )));
+    }
+
+    function eventTargetsSession(eventId, data) {
+      let path = sessionPath(data.sessionId);
+      return data.entryId == ''
+        && exists(path)
+        && get(path).data == data.before
+        && existsAfter(path)
+        && getAfter(path).data == data.after
+        && data.after.auditEventId == eventId
+        && isSessionRemovalTransition(data.before, data.after);
     }
 
     match /userAccess/{uid} {
       // A user can check only their own request; the admin can review and list all.
-      allow get: if isRootAdmin() || (isAuthenticated() && uid == request.auth.uid);
-      allow list: if isRootAdmin();
+      allow get: if isRootAdmin()
+        || (isAuthenticated() && uid == request.auth.uid)
+        || (isAdmin() && resource.data.status == 'deleted');
+      allow list: if isRootAdmin()
+        || (isAdmin() && resource.data.status == 'deleted');
 
       allow create: if isAuthenticated()
         && uid == request.auth.uid
@@ -730,7 +872,11 @@ service cloud.firestore {
         && sameEffectiveCompany(resource.data, request.resource.data)
         && request.resource.data.createdBy == resource.data.createdBy
         && request.resource.data.createdAt == resource.data.createdAt
-        && request.resource.data.updatedAt == request.time;
+        && request.resource.data.updatedAt == request.time
+        && (!('retirado' in resource.data)
+          || resource.data.retirado != true
+          || (request.resource.data.retirado == true
+            && request.resource.data.activo == false));
 
       allow update: if isApproved()
         && resource.data.createdBy == request.auth.uid
@@ -971,6 +1117,20 @@ service cloud.firestore {
       allow update, delete: if false;
     }
 
+    match /weighingEvents/{eventId} {
+      allow read: if isAdmin();
+
+      allow create: if isAdmin()
+        && validId(eventId)
+        && isValidWeighingEvent(request.resource.data)
+        && ((request.resource.data.action in ['edit-entry', 'remove-entry']
+            && eventTargetsEntry(eventId, request.resource.data))
+          || (request.resource.data.action == 'remove-session'
+            && eventTargetsSession(eventId, request.resource.data)));
+
+      allow update, delete: if false;
+    }
+
     match /weighingSessions/{sessionId} {
       allow read: if isApproved();
 
@@ -1000,6 +1160,7 @@ service cloud.firestore {
       allow update: if canManageOwned(resource.data)
         && isValidWeighingSession(request.resource.data)
         && resource.data.status == 'open'
+        && (!('removed' in resource.data) || resource.data.removed != true)
         && request.resource.data.status == 'closed'
         && request.resource.data.closedBy == request.auth.uid
         && request.resource.data.closedAt == request.time
@@ -1020,6 +1181,7 @@ service cloud.firestore {
       allow update: if canManageOwned(resource.data)
         && isValidWeighingSession(request.resource.data)
         && resource.data.status == 'open'
+        && (!('removed' in resource.data) || resource.data.removed != true)
         && request.resource.data.status == 'void'
         && !('positiveEntryId' in resource.data)
         && !('positiveEntryId' in request.resource.data)
@@ -1041,6 +1203,7 @@ service cloud.firestore {
       allow update: if canManageOwned(resource.data)
         && isValidWeighingSession(request.resource.data)
         && resource.data.status == 'open'
+        && (!('removed' in resource.data) || resource.data.removed != true)
         && request.resource.data.status == 'open'
         && !('positiveEntryId' in resource.data)
         && ('positiveEntryId' in request.resource.data)
@@ -1060,6 +1223,17 @@ service cloud.firestore {
           'positiveEntryId', 'updatedAt'
         ]);
 
+      allow update: if isAdmin()
+        && isSessionRemovalTransition(resource.data, request.resource.data)
+        && auditEventMatchesTarget(
+          request.resource.data.auditEventId,
+          sessionId,
+          '',
+          'remove-session',
+          resource.data,
+          request.resource.data
+        );
+
       allow delete: if false;
     }
 
@@ -1074,7 +1248,37 @@ service cloud.firestore {
         && request.resource.data.createdAt == request.time
         && isValidEntryForOpenSession(sessionId, request.resource.data);
 
-      allow update: if false;
+      allow update: if isAdmin()
+        && isEntryCorrectionTransition(
+          sessionId,
+          entryId,
+          resource.data,
+          request.resource.data
+        )
+        && auditEventMatchesTarget(
+          request.resource.data.auditEventId,
+          sessionId,
+          entryId,
+          'edit-entry',
+          resource.data,
+          request.resource.data
+        );
+
+      allow update: if isAdmin()
+        && isEntryRemovalTransition(
+          sessionId,
+          entryId,
+          resource.data,
+          request.resource.data
+        )
+        && auditEventMatchesTarget(
+          request.resource.data.auditEventId,
+          sessionId,
+          entryId,
+          'remove-entry',
+          resource.data,
+          request.resource.data
+        );
 
       // No physical deletion: preserve the weighing history permanently.
       allow delete: if false;
