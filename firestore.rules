@@ -309,6 +309,17 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    function ownerCanUpdateEmployeeState(oldData, newData) {
+      return (!('retirado' in newData)
+          || newData.retirado == false
+          || (('retirado' in oldData) && oldData.retirado == true))
+        && (!('retirado' in oldData)
+          || oldData.retirado != true
+          || (('retirado' in newData)
+            && newData.retirado == true
+            && newData.activo == false));
+    }
+
     function isValidEmployeePhotoPointer(data) {
       return data.keys().hasAll([
           'currentVersionId', 'archived', 'createdBy', 'createdAt',
@@ -710,26 +721,23 @@ service cloud.firestore {
         && request.resource.data.createdAt == request.time
         && request.resource.data.updatedAt == request.time;
 
-      allow update: if canManageOwned(resource.data)
+      // Admins manage profile and state globally; owners can edit profiles and
+      // suspend/reactivate until the employee is marked retired.
+      allow update: if isAdmin()
         && isValidEmployee(request.resource.data)
         && sameEffectiveCompany(resource.data, request.resource.data)
         && request.resource.data.createdBy == resource.data.createdBy
         && request.resource.data.createdAt == resource.data.createdAt
         && request.resource.data.updatedAt == request.time;
 
-      // Administrators may correct another owner's profile, but cannot change
-      // that employee's ownership, company, active, or retirement state.
-      allow update: if isAdmin()
-        && resource.data.createdBy != request.auth.uid
+      allow update: if isApproved()
+        && resource.data.createdBy == request.auth.uid
         && isValidEmployee(request.resource.data)
         && sameEffectiveCompany(resource.data, request.resource.data)
         && request.resource.data.createdBy == resource.data.createdBy
         && request.resource.data.createdAt == resource.data.createdAt
         && request.resource.data.updatedAt == request.time
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
-          'nombres', 'apellidos', 'cedula', 'telefono', 'direccion',
-          'nacionalidad', 'edad', 'sexo', 'updatedAt'
-        ]);
+        && ownerCanUpdateEmployeeState(resource.data, request.resource.data);
 
       // Soft-delete by setting activo=false; retain the employee document.
       allow delete: if false;
@@ -1021,4 +1029,3 @@ service cloud.firestore {
     }
   }
 }
-
