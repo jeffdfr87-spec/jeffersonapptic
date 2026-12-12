@@ -119,3 +119,75 @@ export async function downloadPayments(format, report, money, pounds) {
   pdf.save(filename + ".pdf");
 }
 
+export async function downloadCredential({ id, name, qr }) {
+  const [{ jsPDF }, logo] = await Promise.all([
+    import("https://esm.sh/jspdf@4.2.1"),
+    loadLogo()
+  ]);
+  const pdf = new jsPDF({ unit: "mm", format: "a4" });
+  const width = 85.6;
+  const height = 54;
+  const x = (pdf.internal.pageSize.getWidth() - width) / 2;
+  const y = 32;
+  pdf.setProperties({ title: "Fabimar · Credencial del personal" });
+
+  pdf.setFillColor(249, 246, 238);
+  pdf.rect(x, y, width, height, "F");
+  pdf.setFillColor(27, 45, 72);
+  pdf.rect(x, y, width, 14, "F");
+  pdf.setFillColor(198, 162, 97);
+  pdf.rect(x, y + 14, width, 0.8, "F");
+  pdf.addImage(logo, "PNG", x + 4, y + 2, 10, 10);
+  pdf.setFont("helvetica", "bold");
+  pdf.setTextColor(255, 255, 255);
+  pdf.setFontSize(12);
+  pdf.text("FABIMAR", x + 16, y + 6);
+  pdf.setTextColor(242, 217, 164);
+  pdf.setFontSize(6.8);
+  pdf.text("CREDENCIAL DE PERSONAL", x + 16, y + 10.4);
+
+  pdf.setTextColor(27, 45, 72);
+  let size = 12.5;
+  pdf.setFontSize(size);
+  let lines = pdf.splitTextToSize(name, 43);
+  while (lines.length > 5 && size > 7) {
+    size -= 0.5;
+    pdf.setFontSize(size);
+    lines = pdf.splitTextToSize(name, 43);
+  }
+  pdf.text(lines, x + 4, y + 21, { lineHeightFactor: 1.08 });
+  pdf.setFontSize(6);
+  pdf.text("ID DE PERSONAL", x + 4, y + 46);
+  pdf.setFont("courier", "normal");
+  pdf.setFontSize(7);
+  pdf.text(id, x + 4, y + 50);
+
+  const side = 32;
+  const grid = qr.getModuleCount();
+  const unit = side / (grid + 8);
+  const qrX = x + width - side - 4;
+  const qrY = y + 18;
+  pdf.setFillColor(255, 255, 255);
+  pdf.rect(qrX, qrY, side, side, "F");
+  pdf.setFillColor(0, 0, 0);
+  for (let row = 0; row < grid; row += 1) {
+    for (let column = 0; column < grid; column += 1) {
+      if (qr.isDark(row, column)) pdf.rect(qrX + (column + 4) * unit, qrY + (row + 4) * unit, unit, unit, "F");
+    }
+  }
+
+  pdf.setDrawColor(130);
+  pdf.setLineWidth(0.18);
+  for (const [cornerX, dirX] of [[x, -1], [x + width, 1]]) {
+    for (const [cornerY, dirY] of [[y, -1], [y + height, 1]]) {
+      pdf.line(cornerX + dirX, cornerY, cornerX + 4 * dirX, cornerY);
+      pdf.line(cornerX, cornerY + dirY, cornerX, cornerY + 4 * dirY);
+    }
+  }
+  pdf.setFont("helvetica", "normal");
+  pdf.setFontSize(9);
+  pdf.setTextColor(75);
+  pdf.text("Imprime al 100 % (tamaño real) y recorta por las marcas.", x + width / 2, y + height + 12, { align: "center" });
+  pdf.save(`credencial-fabimar-${id}.pdf`);
+}
+
