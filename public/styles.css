@@ -562,3 +562,56 @@ button:disabled { cursor: wait; opacity: .65; }
   #weigh-employee-rows .empty-row { grid-column: 1 / -1; }
 }
 
+/* Constrain app sections without hiding table columns or action buttons. */
+body { min-width: 0; }
+.page-view, .page-content, .page-view .panel, .records-toolbar > *, .heading-actions > *,
+.session-summary > *, .form-grid > *, .toolbar-right > *, .consultation-filters > * {
+  min-inline-size: 0;
+}
+.page-view, .auth-card, .record-dialog { overflow-wrap: anywhere; }
+.toolbar-right, .heading-actions { flex-wrap: wrap; }
+.toolbar-right { max-inline-size: 100%; }
+.toolbar-right :is(input, select), .heading-actions select { max-inline-size: 100%; }
+.table-scroll { display: block; min-inline-size: 0; }
+.table-scroll .row-actions { flex-wrap: nowrap; }
+.dialog-head > div { min-inline-size: 0; }
+.dialog-head .close-button { flex: none; }
+.record-dialog {
+  position: fixed;
+  inset: 0;
+  margin: auto;
+  max-inline-size: calc(100% - 24px);
+  max-block-size: calc(100% - 24px);
+  max-block-size: calc(100dvh - 24px);
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.record-dialog :is(form, .table-scroll, input, select, textarea) { min-inline-size: 0; max-inline-size: 100%; }
+.record-dialog > form[method="dialog"] { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+.record-dialog .dialog-actions { flex-wrap: wrap; }
+.record-dialog .button { max-inline-size: 100%; white-space: normal; }
+.record-dialog .table-scroll td { overflow-wrap: normal; }
+#weighing-detail-dialog, #pay-search-dialog { width: min(760px, calc(100% - 24px)); }
+
+@media (max-width: 900px) {
+  .records-toolbar { flex-wrap: wrap; }
+  .contextbar { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+@media (max-width: 720px) {
+  .contextbar { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .contextbar .select-wrap:first-child { grid-column: 1 / -1; }
+  .session-summary > div { grid-template-columns: minmax(0, 1fr); }
+  .session-summary .panel-kicker { grid-column: auto; }
+  .record-dialog { padding: 14px; }
+  .record-dialog :is(input, select, textarea), .login-form :is(input, select) { font-size: 16px; }
+  .record-dialog .button, .heading-actions .button, .toolbar-right .button { min-height: 44px; }
+  .record-dialog .consultation-filters { padding: 10px 0; }
+  .record-dialog .consultation-filters > label { flex-basis: min(100%, 180px); }
+  .record-dialog :is(.dialog-actions, > form[method="dialog"]) > .button { flex: 1 1 115px; }
+  .page-footer { flex-wrap: wrap; }
+}
+@media (max-width: 430px) {
+  .record-dialog .form-grid { grid-template-columns: minmax(0, 1fr); }
+  .record-dialog .form-grid .field-wide { grid-column: auto; }
+}
+
