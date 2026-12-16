@@ -956,10 +956,23 @@ service cloud.firestore {
     }
 
     match /passwordResetRequests/{uid} {
-      // Functions use the Admin SDK to create and complete requests. The app
-      // exposes only administrative reads; no client can write this collection.
+      // Legacy recovery requests stay private to the root owner. The root may
+      // only mark a pending request as sent or rejected after reviewing it.
       allow get, list: if isRootAdmin();
-      allow create, update, delete: if false;
+      allow update: if isRootAdmin()
+        && resource.data.status == 'pending'
+        && request.resource.data.status in ['issued', 'rejected']
+        && request.resource.data.uid == resource.data.uid
+        && request.resource.data.email == resource.data.email
+        && request.resource.data.name == resource.data.name
+        && request.resource.data.requestedAt == resource.data.requestedAt
+        && request.resource.data.reviewedBy == request.auth.uid
+        && request.resource.data.reviewedAt == request.time
+        && request.resource.data.updatedAt == request.time
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'status', 'reviewedBy', 'reviewedAt', 'updatedAt'
+        ]);
+      allow create, delete: if false;
     }
 
     match /registros/{recordId} {

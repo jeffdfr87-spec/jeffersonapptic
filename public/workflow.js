@@ -1,6 +1,6 @@
-import { mountPayments } from "./weighing-payments.js?v=sync-20261215g";
-import { firestoreRetryDelay } from "./firestore-retry.js?v=sync-20261215g";
-import { getApp } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-app.js";
+import { mountPayments } from "./weighing-payments.js?v=fabimarapp-20261216a";
+import { firestoreRetryDelay } from "./firestore-retry.js?v=fabimarapp-20261216a";
+import { getAuth, sendPasswordResetEmail } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-auth.js";
 import {
   addDoc,
   collection,
@@ -19,7 +19,6 @@ import {
   where,
   writeBatch
 } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
-import { getFunctions, httpsCallable } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-functions.js";
 
 const TARE_PER_CRATE = 5;
 const DEFAULT_COMPANY_ID = "zhonglian";
@@ -27,7 +26,7 @@ const DEFAULT_PHOTO = "/assets/fabimar-logo.webp";
 const MAX_PHOTO_DATA_URL = 650_000;
 
 export function mountWorkflow({ db, user, company, companies, workContext, isAdmin, isRootAdmin, showToast, dateInZone, dateLabel, number, escapeHtml }) {
-  const functions = getFunctions(getApp(), "southamerica-west1");
+  const auth = getAuth();
   const handlers = [];
   const unsubscribers = [];
   const historyEntryUnsubscribers = new Map();
@@ -238,7 +237,6 @@ export function mountWorkflow({ db, user, company, companies, workContext, isAdm
   const selectedCompanyId = company.id;
   const { shift: selectedShift, date: workDate } = workContext;
   let employeePhoto = { dataUrl: "", loaded: false, changed: false, removed: false, hadPhoto: false, currentVersionId: "", pointerCreatedAt: null };
-  let pendingPasswordIssue = null;
   let toast = showToast;
 
   const on = (element, eventName, callback) => {
@@ -250,7 +248,6 @@ export function mountWorkflow({ db, user, company, companies, workContext, isAdm
   const employeeDialog = document.getElementById("employee-dialog");
   const employeeForm = document.getElementById("employee-form");
   const weighDialog = document.getElementById("weigh-dialog");
-  const resetDialog = document.getElementById("temporary-password-dialog");
 
   const currentCompany = () => company;
   const fullName = (employee) => [employee?.nombres, employee?.apellidos].filter(Boolean).join(" ").trim();
@@ -1748,44 +1745,11 @@ export function mountWorkflow({ db, user, company, companies, workContext, isAdm
     tbody.innerHTML = resetRequests.map((item) => {
       let action = '<span class="readonly-label">Atendida</span>';
       if (item.status === "pending") {
-        action = `<div class="admin-action-stack"><button class="button button-small button-primary" data-reset-action="issue" data-id="${escapeHtml(item.id)}" type="button">Aprobar y generar temporal</button><button class="button button-small button-secondary" data-reset-action="reject" data-id="${escapeHtml(item.id)}" type="button">Rechazar</button></div>`;
+        action = `<button class="button button-small button-primary" data-reset-action="issue" data-id="${escapeHtml(item.id)}" type="button">Enviar enlace</button>`;
       }
-      return `<tr><td class="employee-cedula-cell">${escapeHtml(item.email || item.id)}</td><td>${escapeHtml(formatTimestamp(item.requestedAt))}</td><td><span class="status-pill status-${escapeHtml(item.status || "pending")}">${item.status === "pending" ? "Pendiente" : item.status === "issued" ? "Atendida" : "Rechazada"}</span></td><td>${action}</td></tr>`;
+      const status = item.status === "pending" ? "Pendiente" : item.status === "issued" ? "Enlace enviado" : "Rechazada";
+      return `<tr><td class="employee-cedula-cell">${escapeHtml(item.email || item.id)}</td><td>${escapeHtml(formatTimestamp(item.requestedAt))}</td><td><span class="status-pill status-${escapeHtml(item.status || "pending")}">${status}</span></td><td>${action}</td></tr>`;
     }).join("");
-  }
-
-  function openTemporaryPassword(request) {
-    const access = accessUsers.find((item) => item.email?.toLowerCase() === request.email?.toLowerCase());
-    if (!access || access.status !== "approved") {
-      toast("No se encontró una cuenta aprobada con ese correo.", true);
-      return;
-    }
-    pendingPasswordIssue = { request, access, password: "" };
-    document.getElementById("temporary-password-value").textContent = pendingPasswordIssue.password;
-    document.getElementById("done-temporary-password").disabled = true;
-    document.getElementById("done-temporary-password").textContent = "Generando…";
-    resetDialog.showModal();
-    httpsCallable(functions, "adminIssueTemporaryPassword")({ requestId: request.id }).then((result) => {
-      if (!pendingPasswordIssue || pendingPasswordIssue.request.id !== request.id) return;
-      pendingPasswordIssue.password = result.data?.temporaryPassword || "";
-      document.getElementById("temporary-password-value").textContent = pendingPasswordIssue.password;
-      document.getElementById("done-temporary-password").disabled = false;
-      document.getElementById("done-temporary-password").textContent = "Listo";
-    }).catch((error) => {
-      console.error("No se pudo generar la contraseña temporal", error);
-      pendingPasswordIssue = null;
-      if (resetDialog.open) resetDialog.close();
-      toast(error?.code === "functions/not-found"
-        ? "La recuperación segura aún no está habilitada en Firebase."
-        : "No se pudo generar la contraseña temporal.", true);
-    });
-  }
-
-  async function confirmTemporaryPassword() {
-    if (!pendingPasswordIssue) return;
-    resetDialog.close();
-    pendingPasswordIssue = null;
-    toast("Contraseña temporal generada. Entrégala al usuario por un canal seguro.");
   }
 
   async function handleUserAction(button) {
@@ -1859,17 +1823,28 @@ export function mountWorkflow({ db, user, company, companies, workContext, isAdm
   async function handleResetAction(button) {
     const request = resetRequests.find((item) => item.id === button.dataset.id);
     if (!request || !rootAdmin) return;
-    if (button.dataset.resetAction === "issue") {
-      openTemporaryPassword(request);
+    const access = accessUsers.find((item) => item.id === request.uid);
+    if (!access || access.status !== "approved" || access.email?.toLowerCase() !== request.email?.toLowerCase()) {
+      toast("La cuenta de esta solicitud no está aprobada.", true);
       return;
     }
-    if (!window.confirm(`¿Rechazar la solicitud de recuperación de ${request.email}?`)) return;
+    if (!window.confirm(`¿Enviar un enlace para restablecer la contraseña a ${request.email}?`)) return;
+    button.disabled = true;
     try {
-      await httpsCallable(functions, "adminReviewPasswordReset")({ requestId: request.id });
-      toast("Solicitud de recuperación rechazada.");
+      await sendPasswordResetEmail(auth, request.email);
+      await updateDoc(doc(db, "passwordResetRequests", request.id), {
+        status: "issued", reviewedBy: user.uid, reviewedAt: serverTimestamp(), updatedAt: serverTimestamp()
+      });
+      request.status = "issued";
+      renderPasswordResets();
+      toast("Enlace de restablecimiento enviado.");
     } catch (error) {
-      console.error("No se pudo rechazar la solicitud", error);
-      toast("No se pudo actualizar la solicitud.", true);
+      console.error("No se pudo enviar el enlace de restablecimiento", error);
+      toast(error?.code === "auth/user-not-found"
+        ? "No se encontró una cuenta de autenticación para ese correo."
+        : "No se pudo enviar el enlace de restablecimiento.", true);
+    } finally {
+      button.disabled = false;
     }
   }
 
@@ -2370,16 +2345,6 @@ export function mountWorkflow({ db, user, company, companies, workContext, isAdm
     const button = event.target.closest("[data-company-request-action]");
     if (button) void handleCompanyRequestAction(button);
   });
-  on(document.getElementById("copy-temporary-password"), "click", async () => {
-    if (!pendingPasswordIssue) return;
-    try { await navigator.clipboard.writeText(pendingPasswordIssue.password); toast("Contraseña temporal copiada."); }
-    catch { toast("No se pudo copiar; selecciónala y cópiala manualmente.", true); }
-  });
-  on(document.getElementById("close-temporary-password"), "click", () => { resetDialog.close(); pendingPasswordIssue = null; });
-  on(document.getElementById("cancel-temporary-password"), "click", () => { resetDialog.close(); pendingPasswordIssue = null; });
-  on(document.getElementById("done-temporary-password"), "click", confirmTemporaryPassword);
-  on(resetDialog, "click", (event) => { if (event.target === resetDialog) { resetDialog.close(); pendingPasswordIssue = null; } });
-
   document.getElementById("current-shift").textContent = selectedShift;
   document.getElementById("current-work-date").textContent = dateLabel(workDate);
   const dailySessionFilter = document.getElementById("daily-session-filter");
@@ -2452,7 +2417,6 @@ export function mountWorkflow({ db, user, company, companies, workContext, isAdm
     historyEntryUnsubscribers.clear();
     unsubscribers.forEach((unsubscribe) => unsubscribe());
     handlers.forEach(([element, eventName, callback]) => element.removeEventListener(eventName, callback));
-    [employeeDialog, weighDialog, resetDialog].forEach((dialog) => { if (dialog?.open) dialog.close(); });
+    [employeeDialog, weighDialog].forEach((dialog) => { if (dialog?.open) dialog.close(); });
   };
 }
-

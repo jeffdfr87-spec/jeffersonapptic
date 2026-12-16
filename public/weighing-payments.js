@@ -2,7 +2,7 @@ import {
   addDoc, collection, doc, getDocFromServer, getDocsFromServer,
   onSnapshot, query, serverTimestamp, where, writeBatch
 } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
-import { firestoreRetryDelay } from "./firestore-retry.js?v=sync-20261215g";
+import { firestoreRetryDelay } from "./firestore-retry.js?v=fabimarapp-20261216a";
 
 export function mountPayments({ db, user, workDate, admin, on, getSessions, getEmployees, getEntries, getRateRange, getCompanyName, dateLabel, escapeHtml, toast, onRateChange }) {
   const get = (id) => document.getElementById(id);
@@ -511,4 +511,3 @@ export function mountPayments({ db, user, workDate, admin, on, getSessions, getE
     for (const dialog of [rateDialog, searchDialog, payDialog]) if (dialog.open) dialog.close();
   } };
 }
-

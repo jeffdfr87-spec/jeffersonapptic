@@ -4,11 +4,20 @@
 
 - Aplicación: [Fabimar Avance](https://fabimaravance.web.app/), control de planta para avance de descabezado.
 - Repositorio: `jeffdfr87-spec/jeffersonapptic`, rama `main`.
-- Proyecto Firebase: `jeffersonapptic`.
-- Base Firestore: `fabimaravance`, región `southamerica-west1`.
-- Hosting: sitio `fabimaravance`.
+- Proyecto Firebase de destino: `fabimarapp`, en la cuenta personal `jeffersonfigueroarosales@gmail.com`.
+- Base Firestore de destino: `(default)`, edición Standard, región `southamerica-west1`, plan Spark.
+- Hosting de destino: sitio `fabimarapp`.
+- Proyecto anterior de origen: `jeffersonapptic`; base `fabimaravance`, región `southamerica-west1`; hosting `fabimaravance`.
 - Cuenta propietaria raíz: `jefferson@jeffersonapptic.com`. La aplicación y las reglas identifican al propietario por este correo.
 - No guardar claves, tokens ni secretos en esta memoria.
+
+## Estado de migración
+
+- La app web ya está configurada para `fabimarapp`; Firestore Standard `(default)`, proveedor Email/Password y reglas/índices están preparados en el proyecto destino.
+- La copia de cuentas de Auth y documentos de Firestore todavía debe completarse y verificarse antes de cambiar el uso operativo a Hosting `fabimarapp`.
+- El proyecto anterior se conserva intacto como origen y respaldo hasta confirmar que Auth, nómina, tarifas, pesadas, empresas, historial y pesajes pendientes estén completos en el destino.
+- No habilitar Blaze/facturación. La exportación/importación administrada de Firestore requiere Blaze; planificar la copia documento por documento con la cuota gratuita de Spark.
+- Las pesadas pendientes guardadas en el navegador de `fabimaravance.web.app` deben sincronizarse en el origen antes del corte, o transferirse explícitamente desde la cola local.
 
 ## Límites acordados
 
@@ -64,5 +73,4 @@
 - Todos los listeners de tarifas, pagos, nómina, pesadas y empresas deben reintentar cuando el error sea temporal. Para `resource-exhausted`, `public/firestore-retry.js` espera el restablecimiento diario de Firestore en horario del Pacífico y hace reintentos espaciados al inicio de ese período.
 - Conservar la caché persistente y la bandeja local de pesajes. Nunca borrar pesajes locales hasta recibir confirmación del servidor. Mostrar el error de cuota junto a las listas cuando no haya datos en caché para que la pantalla no sugiera que los datos están vacíos.
 - El cliente y las reglas actuales requieren lecturas autorizadas del servidor para verificar los datos antes de sincronizar pesajes. Mientras la cuota esté agotada, no afirmar que las escrituras pendientes ya se sincronizaron. Reanudar automáticamente al restablecerse la cuota.
-
 

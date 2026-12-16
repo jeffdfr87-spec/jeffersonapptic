@@ -10,10 +10,10 @@
     <link rel="icon" type="image/png" sizes="16x16" href="/assets/favicon-16.png">
     <link rel="apple-touch-icon" href="/assets/apple-touch-icon.png">
     <link rel="manifest" href="/manifest.webmanifest">
-    <link rel="stylesheet" href="./styles.css?v=pesaje-neto-20261215">
+    <link rel="stylesheet" href="./styles.css?v=fabimarapp-20261216a">
     <script defer src="./qr-generator.js"></script>
     <script defer src="./qr-reader.js"></script>
-    <script type="module" src="./app.js?v=sync-20261215g"></script>
+    <script type="module" src="./app.js?v=fabimarapp-20261216a"></script>
   </head>
   <body>
     <main id="auth-view" class="auth-screen">
@@ -52,9 +52,9 @@
         <form id="recovery-form" class="login-form register-form" hidden>
           <label for="recovery-email">Correo de usuario</label>
           <input id="recovery-email" name="email" type="email" placeholder="usuario@favimaravance.com" autocomplete="username" required>
-          <p class="auth-note">La solicitud se enviará al administrador. Si se aprueba, recibirás una contraseña temporal para iniciar sesión y cambiarla.</p>
+          <p class="auth-note">Recibirás un enlace para restablecer la contraseña en tu correo registrado.</p>
           <p id="recovery-error" class="form-error" role="alert" aria-live="polite"></p>
-          <button class="button button-primary login-button" type="submit">Enviar solicitud <span aria-hidden="true">↗</span></button>
+          <button class="button button-primary login-button" type="submit">Enviar enlace <span aria-hidden="true">↗</span></button>
           <button id="recovery-back" class="auth-switch" type="button">Volver a ingresar</button>
         </form>
         <div class="auth-foot"><span class="lock-icon">⌑</span> Acceso exclusivo para personal autorizado</div>
@@ -407,7 +407,7 @@
             <div class="page-heading records-page-heading"><div><div class="eyebrow"><span class="live-dot"></span> CONTROL DE ACCESO</div><h1>Administración de <em>usuarios</em></h1><p>Aprueba el acceso y autoriza las solicitudes de nuevas empresas.</p></div></div>
             <section class="panel records-panel full-records-panel"><div class="records-toolbar"><div><span class="panel-kicker">SOLICITUDES Y CUENTAS</span><h2>Usuarios</h2></div><div class="toolbar-right"><label class="select-wrap" for="user-status-filter"><span>ESTADO</span><select id="user-status-filter"><option value="all">Todos</option><option value="pending">Pendientes</option><option value="approved">Aprobados</option><option value="rejected">Rechazados</option><option value="suspended">Suspendidos</option><option value="deleted">Dados de baja</option></select></label><span id="user-count" class="record-count">0 usuarios</span></div></div><div class="table-scroll"><table><thead><tr><th>NOMBRE</th><th>CORREO</th><th>FECHA DE SOLICITUD</th><th>ROL</th><th>ESTADO</th><th>ACCIONES</th></tr></thead><tbody id="user-access-rows"></tbody></table></div></section>
             <section class="panel records-panel full-records-panel"><div class="records-toolbar"><div><span class="panel-kicker">AUTORIZACIÓN DEL PROPIETARIO</span><h2>Solicitudes de nuevas empresas</h2></div><span id="company-request-count" class="record-count">0 pendientes</span></div><div class="table-scroll"><table><thead><tr><th>EMPRESA</th><th>SOLICITANTE</th><th>CORREO</th><th>FECHA DE SOLICITUD</th><th>ESTADO</th><th>ACCIONES</th></tr></thead><tbody id="company-request-rows"></tbody></table></div></section>
-            <section class="panel records-panel full-records-panel"><div class="records-toolbar"><div><span class="panel-kicker">RECUPERACIÓN DE CUENTA</span><h2>Solicitudes de contraseña</h2></div><span id="recovery-count" class="record-count">0 solicitudes</span></div><div class="table-scroll"><table><thead><tr><th>CORREO</th><th>FECHA DE SOLICITUD</th><th>ESTADO</th><th>ACCIÓN</th></tr></thead><tbody id="password-reset-rows"></tbody></table></div></section>
+            <section class="panel records-panel full-records-panel"><div class="records-toolbar"><div><span class="panel-kicker">RECUPERACIÓN DE CUENTA</span><h2>Solicitudes anteriores</h2><p>Las nuevas solicitudes envían directamente un enlace al correo registrado.</p></div><span id="recovery-count" class="record-count">0 solicitudes</span></div><div class="table-scroll"><table><thead><tr><th>CORREO</th><th>FECHA DE SOLICITUD</th><th>ESTADO</th><th>ACCIÓN</th></tr></thead><tbody id="password-reset-rows"></tbody></table></div></section>
           </section>
           <footer class="page-footer"><span>FABIMAR · CONTROL DE DESCABEZADO</span><span>Datos actualizados en tiempo real</span></footer>
         </main>
@@ -615,4 +615,3 @@
     <div id="toast" class="toast" role="status" aria-live="polite"></div>
   </body>
 </html>
-

@@ -3,8 +3,10 @@ import {
   createUserWithEmailAndPassword,
   getAuth,
   onAuthStateChanged,
+  sendPasswordResetEmail,
   signInWithEmailAndPassword,
   signOut,
+  updatePassword,
   updateProfile
 } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-auth.js";
 import {
@@ -28,16 +30,14 @@ import {
   writeBatch
 } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
 import { firebaseConfig } from "./firebase-config.js";
-import { firestoreRetryDelay } from "./firestore-retry.js?v=sync-20261215g";
-import { mountWorkflow } from "./workflow.js?v=sync-20261215g";
-import { getFunctions, httpsCallable } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-functions.js";
+import { firestoreRetryDelay } from "./firestore-retry.js?v=fabimarapp-20261216a";
+import { mountWorkflow } from "./workflow.js?v=fabimarapp-20261216a";
 
 const app = initializeApp(firebaseConfig);
 const auth = getAuth(app);
 const db = initializeFirestore(app, {
   localCache: persistentLocalCache({ tabManager: persistentMultipleTabManager() })
-}, "fabimaravance");
-const functions = getFunctions(app, "southamerica-west1");
+});
 const zone = "America/Guayaquil";
 const ADMIN_EMAIL = "jefferson@jeffersonapptic.com";
 const EMPLOYEE_DOMAIN = "@favimaravance.com";
@@ -1263,21 +1263,23 @@ recoveryForm.addEventListener("submit", async (event) => {
   button.disabled = true;
   button.textContent = "Enviando…";
   try {
-    const requestPasswordRecovery = httpsCallable(functions, "requestPasswordRecovery");
-    const result = await requestPasswordRecovery({ email });
+    await sendPasswordResetEmail(auth, email);
     recoveryForm.reset();
-    errorBox.textContent = result.data?.message || "Solicitud registrada. El administrador revisará el acceso.";
+    errorBox.textContent = "Si el correo corresponde a una cuenta activa, recibirás un enlace para restablecer la contraseña.";
     errorBox.classList.add("success-message");
   } catch (error) {
-    // The same response avoids disclosing whether an email has an account or a previous request.
-    errorBox.textContent = error?.code === "functions/not-found"
-      ? "La recuperación segura aún no está habilitada en el servidor. Contacta al administrador."
-      : "Si el correo corresponde a una cuenta, el administrador revisará la solicitud.";
-    errorBox.classList.add("success-message");
-    console.warn("La solicitud de recuperación no se pudo escribir", error?.code || error);
+    if (error?.code === "auth/user-not-found") {
+      errorBox.textContent = "Si el correo corresponde a una cuenta activa, recibirás un enlace para restablecer la contraseña.";
+      errorBox.classList.add("success-message");
+    } else {
+      errorBox.textContent = error?.code === "auth/operation-not-allowed"
+        ? "La recuperación no está habilitada. Contacta al administrador."
+        : "No se pudo enviar el enlace. Revisa la conexión e inténtalo de nuevo.";
+      console.warn("No se pudo enviar el enlace de recuperación", error?.code || error);
+    }
   } finally {
     button.disabled = false;
-    button.innerHTML = 'Enviar solicitud <span aria-hidden="true">↗</span>';
+    button.innerHTML = 'Enviar enlace <span aria-hidden="true">↗</span>';
   }
 });
 
@@ -1295,8 +1297,12 @@ passwordChangeForm.addEventListener("submit", async (event) => {
   button.disabled = true;
   button.textContent = "Actualizando…";
   try {
-    const completeTemporaryPasswordChange = httpsCallable(functions, "completeTemporaryPasswordChange");
-    await completeTemporaryPasswordChange({ newPassword });
+    if (!currentUser) throw new Error("No hay una sesión activa.");
+    await updatePassword(currentUser, newPassword);
+    await updateDoc(doc(db, "userAccess", currentUser.uid), {
+      mustChangePassword: false,
+      updatedAt: serverTimestamp()
+    });
     passwordChangeForm.reset();
     showToast("Contraseña actualizada.");
   } catch (error) {
@@ -1497,5 +1503,4 @@ document.getElementById("export-csv").addEventListener("click", () => {
   anchor.click();
   URL.revokeObjectURL(url);
 });
-
 

@@ -48,4 +48,3 @@ export function firestoreRetryDelay(error, previousDelayMs = 0) {
   }
   return 0;
 }
-

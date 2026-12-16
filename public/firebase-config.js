@@ -1,9 +1,9 @@
 export const firebaseConfig = {
-  apiKey: "AIzaSyC1Dcj1zrP6K-k9AcpjvWIwdJIkA40wfuc",
-  authDomain: "jeffersonapptic.firebaseapp.com",
-  projectId: "jeffersonapptic",
-  storageBucket: "jeffersonapptic.firebasestorage.app",
-  messagingSenderId: "1069276627345",
-  appId: "1:1069276627345:web:44b7671ea1aa3df5d09a30"
+  apiKey: "AIzaSyAjaKdyygPM8G-_Rgz0lFGmdY5LAiwjqYE",
+  authDomain: "fabimarapp.firebaseapp.com",
+  projectId: "fabimarapp",
+  storageBucket: "fabimarapp.firebasestorage.app",
+  messagingSenderId: "789198016174",
+  appId: "1:789198016174:web:de7167820f3355f7aa673f",
+  measurementId: "G-C20PT0T538"
 };
-

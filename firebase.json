@@ -2,8 +2,8 @@
   "firestore": {
     "rules": "firestore.rules",
     "indexes": "firestore.indexes.json",
-    "edition": "enterprise",
-    "database": "fabimaravance",
+    "edition": "standard",
+    "database": "(default)",
     "location": "southamerica-west1"
   },
   "auth": {
@@ -12,7 +12,7 @@
     }
   },
   "hosting": {
-    "site": "fabimaravance",
+    "site": "fabimarapp",
     "public": "public",
     "ignore": ["firebase.json", "**/.*", "**/node_modules/**"],
     "rewrites": [{"source": "**", "destination": "/index.html"}],
@@ -20,11 +20,5 @@
       {"source": "/", "headers": [{"key": "Cache-Control", "value": "no-cache"}]},
       {"source": "**/*.@(html|js|css|webmanifest)", "headers": [{"key": "Cache-Control", "value": "no-cache"}]}
     ]
-  },
-  "functions": {
-    "source": "functions",
-    "codebase": "default",
-    "ignore": ["node_modules", ".git", "firebase-debug.log", "firebase-debug.*.log", ".runtimeconfig.json"]
   }
 }
-
